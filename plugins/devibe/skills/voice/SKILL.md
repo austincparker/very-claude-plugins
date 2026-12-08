@@ -130,7 +130,9 @@ is a concept-layer failure, not a successful trim.
 floor: no slang, no jokes, no warmer closer or greeting than the draft had, no softened
 bad news. Contractions, relaxed construction, and the occasional exclamation mark are
 sanctioned - they belong to the default register. Casualness that would embarrass
-the sender is not.
+the sender is not. The rewrite also treats the reader as intelligent: it adds no
+explanation of what was already plain, and every term it swapped for an everyday word
+means exactly what the original did.
 
 A failure at any layer: fix that section by hand against the original's meaning, or
 revert that section to the original text. Do not re-spawn hoping for better.
@@ -180,34 +182,36 @@ Show the user:
 
 1. The gated rewrite.
 2. The agent's `## Changes` list, plus anything the gate corrected or reverted.
-3. The agent's `## Flagged, not fixed` items, if any.
+3. The agent's `## Flagged, not fixed` items, if any. For each gloss candidate, the
+   author knows the reader and the agent does not: show the explanation beside the
+   rewrite, not in it. After adding it in parentheses, run `final_check.py` on the result again.
 
 The original stays available. Sending, posting, and publishing are the user's acts —
 this skill never performs them, even when the destination tool is connected.
 
-## Using this on someone else's voice
+## Using a personal profile
 
-The habits above are a default register. The gate's
-measured tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and
+The register defaults in `agents/voice.md` are a starting point. The gate's
+tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and
 the gate reads whichever profile it is pointed at.
 
     VOICE_PROFILE=/path/to/your-profile.json
 
+`scripts/profiles/README.md` shows how to derive and keep a personal profile private.
 Derive your own from two corpora, your writing against a model's, and keep the
 two-sided bar: a rule ships only at zero hits in your writing and material hits in
 the model's. A profile
 measures tells; the rewrite is what fixes them, and that is this skill.
 
-A profile changes only the gate. The agent's habits and `final_check.py`'s em dash,
+A profile changes only the gate. The agent's register defaults and `final_check.py`'s em dash,
 arrow and American-spelling rules are fixed, so a custom profile and the rewrite can
 disagree: edit `agents/voice.md` and `final_check.py` to match.
 
 ## Boundaries
 
-- **Voice habits are a default register, not the user's own voice.** The agent carries
-  a set of habits - spaced hyphens, `Hey <name>` openers, "just" as a softener, short
-  replies left short, problems stated with the next action and no apology spiral.
-  Lean toward those. They suit plain professional correspondence, so do not claim a
+- **The agent's register is a default, not the user's own voice.** It leans toward
+  spaced hyphens, plain wording, and problems stated with the next action and no
+  apology spiral. Those suit plain professional correspondence, so do not claim a
   match outside it, and never claim the output "sounds like" the user.
 - **The formality floor holds.** Relaxing stiff phrasing is the job; dropping below
   what the destination demands is not. A legal notice stays a legal notice.
@@ -216,7 +220,7 @@ disagree: edit `agents/voice.md` and `final_check.py` to match.
   argument, narrative, and very short messages stay prose.
 - **Grammar and spelling stay correct, in American English.** Write color, behavior,
   organize, analyze, license, gray, toward, catalog, dialog, defense — never the British
-  variants. The voice habits govern register and rhythm, never correctness. Relaxed is
+  variants. The register defaults govern register and rhythm, never correctness. Relaxed is
   not sloppy. Fix errors found in a draft; never add one to sound casual.
 - **Punctuation is house style.** Two thoughts join with a spaced hyphen (`the boats
   were filling with water fast - I didn't know what to do`), never an em dash. Arrows

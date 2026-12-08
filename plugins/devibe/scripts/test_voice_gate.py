@@ -250,7 +250,7 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
     _PRE = json.load(open(os.path.join(HOOKS, "hooks.json")))["hooks"]["PreToolUse"]
     MATCHER = _PRE[0]["matcher"]
     PROMPT_MATCHER = _PRE[1]["matcher"]
-    GMAIL_BRANCH = re.compile(r"\|\\w\*\(\?:Gmail\|gmail\)\\w\*__\(\?:[^)]*\)")
+    GMAIL_BRANCH = re.compile(r"\|\[\\w-\]\*\(\?:Gmail\|gmail\)\[\\w-\]\*__\(\?:[^)]*\)")
 
     JUDGED = (
         "mcp__claude_ai_Gmail__send_message",
@@ -259,6 +259,11 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         "mcp__github__create_issue",
         "mcp__plugin_dev_github__add_issue_comment",
         "mcp__claude_ai_GitHub_MCP__issue_write",
+        "mcp__claude_ai_Success__createComment",
+        "mcp__plugin_ops_success__updateRock",
+        "mcp__success-co__createIssue",
+        "mcp__plugin_ops_success-co__createTodo",
+        "mcp__plugin_dev_my-github__add_issue_comment",
     )
     # The first three are prefix-extensions of gated names. They are the shapes an
     # unanchored alternation lets through, and a fixture of merely-distinct names
@@ -273,6 +278,8 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         "mcp__github__add_reply_to_pull_request_comment",
         "mcp__github__merge_pull_request",
         "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Success__listIssues",
+        "mcp__claude_ai_Success__createCommentBatch",
         "mcp__claude_ai_Google_Drive__read_file_content",
         "mcp__claude_ai_Context7__query-docs",
         "mcp__claude_ai_Google_Calendar__list_events",
@@ -335,6 +342,73 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         for tool in self.IGNORED:
             self.assertFalse(voice_gate.MCP_GATED.match(tool), f"fixture stale: {tool}")
             self.assertFalse(m.match(tool), f"matcher fires on {tool}; the gate ignores it")
+
+
+class TestSuccessCoCallsAreGated(unittest.TestCase):
+    """Each of the nine Success.co write calls is gated on its prose field, the
+    routing prompt takes it, and a read call stays ungated."""
+
+    CALLS = {
+        "createComment": "comment", "createIssue": "name", "createTodo": "name",
+        "createHeadline": "headline", "createMilestone": "name", "updateIssue": "description",
+        "updateTodo": "name", "createRock": "name", "updateRock": "name",
+    }
+
+    def test_each_call_is_gated_and_routed(self):
+        prompt = re.compile(TestHookMatcherTracksTheGate.PROMPT_MATCHER)
+        for name, field in self.CALLS.items():
+            tool = f"mcp__claude_ai_Success__{name}"
+            with self.subTest(tool=tool):
+                self.assertTrue(voice_gate.MCP_GATED.match(tool))
+                self.assertTrue(prompt.match(tool))
+                blobs = voice_gate.prose_blobs(tool, {field: "worth noting this landed"})
+                self.assertEqual(len(blobs), 1, f"{tool} did not examine its prose field")
+
+
+class TestNameIsProseOnlyOnSuccessTools(unittest.TestCase):
+    def test_name_is_ignored_elsewhere(self):
+        self.assertEqual(voice_gate.prose_blobs("mcp__github__issue_write", {"name": "worth noting"}), [])
+
+    def test_hyphenated_server_is_read(self):
+        tool = "mcp__plugin_ops_success-co__createTodo"
+        self.assertEqual(len(voice_gate.prose_blobs(tool, {"name": "worth noting"})), 1)
+
+    def test_nested_name_is_a_reference_not_prose(self):
+        tool = "mcp__claude_ai_Success__createTodo"
+        payload = {"name": "ok", "attendees": [{"name": "Bob Worth Noting"}], "owner": {"headline": "x"}}
+        self.assertEqual(voice_gate.prose_blobs(tool, payload), ["ok"])
+
+    def test_only_whole_word_success_servers_are_gated(self):
+        for tool in ("mcp__successtracker__createIssue", "mcp__successful-deploys__createComment",
+                     "mcp__plugin_hr_successfactors__createTodo"):
+            with self.subTest(tool=tool):
+                self.assertFalse(voice_gate.MCP_GATED.match(tool))
+
+
+class TestBundledProfileCarriesNoCorpusData(unittest.TestCase):
+    """The shipped profile describes rules, not the corpus they were measured on."""
+
+    FORBIDDEN = ("derived_from", "operator_hits", "model_hits", "operator_uses_them",
+                 "excluded_by_operator_statement", "tested")
+
+    def walk(self, node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield k
+                yield from self.walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from self.walk(v)
+
+    def test_no_measurement_keys(self):
+        keys = set(self.walk(PROFILE))
+        for key in self.FORBIDDEN:
+            with self.subTest(key=key):
+                self.assertNotIn(key, keys)
+
+    def test_the_gate_denies_without_a_corpus_size(self):
+        self.assertEqual(run_hook("mcp__github__add_issue_comment",
+                                  {"commentBody": "It is worth noting that a."}), (0, "deny"))
 
 
 class TestOutwardWriteStaysLinear(unittest.TestCase):

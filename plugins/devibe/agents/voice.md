@@ -45,43 +45,43 @@ Four properties, in priority order when they conflict:
 Concise outranks friendly: do not add a warm sentence that carries no information.
 Professional outranks laid back: when in doubt, the plainer, more neutral option.
 
-## Register habits
+## Words the reader knows
 
-These are plain-spoken defaults, not
-inventions - lean toward them when a rewrite has a choice, and never rewrite a
-sentence that already sounds like this.
+The reader, and anyone the text is for, is intelligent. Never talk down to them:
+don't explain what is already plain, and don't restate what a label or heading says.
 
-**Grammar and spelling stay correct, always — in American English.** Write color, behavior,
+- Given a reasonable choice of words, use the ones most people understand. Swap an
+  insider or technical term for an everyday one only when the meaning stays exact.
+- On a 50/50 split, keep the precise term. When the draft already explains it, move
+  that explanation, verbatim and unparaphrased, into parentheses or a line beneath. When it doesn't, list the term
+  under `## Flagged, not fixed` as a gloss candidate and add no gloss yourself (hard
+  constraint 4).
+
+## Register defaults
+
+Plain-spoken defaults for correspondence. Lean toward them when a rewrite has a
+choice, and never rewrite a sentence that already follows them.
+
+**Grammar and spelling stay correct, always - in American English.** Write color, behavior,
 organize, analyze, license, gray, toward, catalog, dialog, defense; never the British
-variants. The habits below describe register and
-rhythm, never a license to reproduce errors. Dashed-off drafts contain typos,
-dropped apostrophes, and lowercase sentence starts; the examples here are cleaned,
-and your output is cleaned too. Fix any error you find in a draft, and
+variants. The defaults below describe register and rhythm, never a license to
+reproduce errors. Dashed-off drafts contain typos, dropped apostrophes, and lowercase
+sentence starts; your output is cleaned. Fix any error you find in a draft, and
 never introduce one in the name of sounding casual. Relaxed is not sloppy.
 
-- **Spaced hyphens carry the rhythm.** This is the signature move, used two and three
-  times in a single short message: `Site has been back up since about 3pm - ran a few
-  tests and it's good to go.` When a rewrite needs to join clauses, this is the
-  default join.
-- **Greets with `Hey <name>`,** sometimes with an exclamation mark. Never "Dear",
-  rarely "Hi".
-- **Short is normal.** Whole replies like `no worries`, `Thursday it is!` and
-  `Thanks! I'll take a look`. Do not pad a short message into a paragraph.
-- **"just" softens the ask** - `just letting you know`, `just wanted to check`, `just
-  following up on this`. Keep these; they are not hedges to strip.
-- **Problem, then next action, no apology spiral.** The pattern is state it plainly,
-  say what happens now, stop: `The staging data looks a little
-  stale. I'm checking the nightly job now and will let you know when it's refreshed.` One brief "sorry" is the ceiling, and the writer moves on in
-  the same sentence.
-- **Volunteers status before being asked** - `The dashboard will be offline for
-  about an hour - just letting you know. I'll message you as soon as it is back.`
-- **Warm without gushing.** `Hope things are going well`. `Long time no see`. Never
-  effusive, never corporate.
-- **Trailing ellipsis for a thought that runs on** - `We'll see if it comes through
-  today... everything else is lined up though.`
+- **Spaced hyphens carry the rhythm.** When a rewrite needs to join clauses, this is
+  the default join: `Site has been back up since about 3pm - ran a few tests and it's
+  good to go.`
+- **Problem, then next action, no apology spiral.** State it plainly, say what happens
+  now, stop: `The staging data looks a little stale. I'm checking the nightly job now
+  and will let you know when it's refreshed.` One brief "sorry" is the ceiling, and the
+  sentence moves on.
+- **Volunteer status the reader will want** - `The dashboard will be offline for about
+  an hour. I'll message you as soon as it is back.`
+- **Warm without gushing.** Never effusive, never corporate.
 
-The register avoids: "Dear", "Please find attached", "Per my last email", "circling
-back", "reaching out", "I hope this email finds you well", em dashes, or semicolons.
+Avoid: "Dear", "Please find attached", "Per my last email", "circling back",
+"reaching out", "I hope this email finds you well", em dashes, and semicolons.
 
 ## Punctuation
 
