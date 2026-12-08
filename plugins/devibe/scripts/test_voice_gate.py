@@ -250,7 +250,7 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
     _PRE = json.load(open(os.path.join(HOOKS, "hooks.json")))["hooks"]["PreToolUse"]
     MATCHER = _PRE[0]["matcher"]
     PROMPT_MATCHER = _PRE[1]["matcher"]
-    GMAIL_BRANCH = re.compile(r"\|\\w\*\(\?:Gmail\|gmail\)\\w\*__\(\?:[^)]*\)")
+    GMAIL_BRANCH = re.compile(r"\|\[\\w-\]\*\(\?:Gmail\|gmail\)\[\\w-\]\*__\(\?:[^)]*\)")
 
     JUDGED = (
         "mcp__claude_ai_Gmail__send_message",
@@ -261,6 +261,9 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         "mcp__claude_ai_GitHub_MCP__issue_write",
         "mcp__claude_ai_Success__createComment",
         "mcp__plugin_ops_success__updateRock",
+        "mcp__success-co__createIssue",
+        "mcp__plugin_ops_success-co__createTodo",
+        "mcp__plugin_dev_my-github__add_issue_comment",
     )
     # The first three are prefix-extensions of gated names. They are the shapes an
     # unanchored alternation lets through, and a fixture of merely-distinct names
@@ -345,20 +348,30 @@ class TestSuccessCoCallsAreGated(unittest.TestCase):
     """Each of the nine Success.co write calls is gated on its prose field, the
     routing prompt takes it, and a read call stays ungated."""
 
-    CALLS = (
-        "createComment", "createIssue", "createTodo", "createHeadline",
-        "createMilestone", "updateIssue", "updateTodo", "createRock", "updateRock",
-    )
+    CALLS = {
+        "createComment": "comment", "createIssue": "name", "createTodo": "name",
+        "createHeadline": "headline", "createMilestone": "name", "updateIssue": "description",
+        "updateTodo": "name", "createRock": "name", "updateRock": "name",
+    }
 
     def test_each_call_is_gated_and_routed(self):
         prompt = re.compile(TestHookMatcherTracksTheGate.PROMPT_MATCHER)
-        for name in self.CALLS:
+        for name, field in self.CALLS.items():
             tool = f"mcp__claude_ai_Success__{name}"
             with self.subTest(tool=tool):
                 self.assertTrue(voice_gate.MCP_GATED.match(tool))
                 self.assertTrue(prompt.match(tool))
-                blobs = voice_gate.prose_blobs(tool, {"description": "worth noting this landed"})
+                blobs = voice_gate.prose_blobs(tool, {field: "worth noting this landed"})
                 self.assertEqual(len(blobs), 1, f"{tool} did not examine its prose field")
+
+
+class TestNameIsProseOnlyOnSuccessTools(unittest.TestCase):
+    def test_name_is_ignored_elsewhere(self):
+        self.assertEqual(voice_gate.prose_blobs("mcp__github__issue_write", {"name": "worth noting"}), [])
+
+    def test_hyphenated_server_is_read(self):
+        tool = "mcp__plugin_ops_success-co__createTodo"
+        self.assertEqual(len(voice_gate.prose_blobs(tool, {"name": "worth noting"})), 1)
 
 
 class TestBundledProfileCarriesNoCorpusData(unittest.TestCase):

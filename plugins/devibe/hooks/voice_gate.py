@@ -147,14 +147,14 @@ def detect(text, rules):
 # ---- which calls carry prose --------------------------------------------
 # Anything that puts words in front of another person.
 #
-# The server segment is any name containing `github`, `Gmail` or `Success`, so a
-# plugin-namespaced or renamed server is gated too. hooks.json's matcher is this
+# The server segment is any name containing `github`, `Gmail` or `Success`, hyphens
+# included, so a plugin-namespaced or renamed server is gated too. hooks.json's matcher is this
 # pattern plus the file and shell tools; a test holds the two equal.
 MCP_GATED = re.compile(
     r"^mcp__(?:"
-    r"\w*(?:github|GitHub)\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)"
-    r"|\w*(?:Gmail|gmail)\w*__(?:send_message|create_draft|update_draft|reply|forward)"
-    r"|\w*(?:Success|success)\w*__(?:createComment|createIssue|createTodo|createHeadline"
+    r"[\w-]*(?:github|GitHub)[\w-]*__(?:add_issue_comment|issue_write|create_issue|update_issue)"
+    r"|[\w-]*(?:Gmail|gmail)[\w-]*__(?:send_message|create_draft|update_draft|reply|forward)"
+    r"|[\w-]*(?:Success|success)[\w-]*__(?:createComment|createIssue|createTodo|createHeadline"
     r"|createMilestone|updateIssue|updateTodo|createRock|updateRock)"
     r")$"
 )
@@ -167,6 +167,10 @@ PROSE_KEYS = (
     "description", "commit_message", "message", "notes", "subject", "content",
 )
 MCP_PROSE_KEYS = PROSE_KEYS
+# Success.co's todo, headline, milestone and rock calls carry their text in
+# `name` or `headline`. Those words are prose only on that server's tools.
+_SUCCESS_TOOL = re.compile(r"^mcp__[\w-]*(?:Success|success)[\w-]*__")
+SUCCESS_PROSE_KEYS = ("name", "headline")
 _KEY_ALT = "|".join(PROSE_KEYS)
 # A key naming a prose field by one of its words. `context` and `contentType`
 # hold no prose: the second word of a compound can disqualify the key.
@@ -174,14 +178,14 @@ _NOT_PROSE_WORDS = frozenset({"type", "id", "url", "format", "mime", "encoding",
 _KEY_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 
 
-def _is_prose_key(key):
+def _is_prose_key(key, extra=()):
     words = {w.lower() for w in _KEY_WORDS.findall(str(key))}
     if words & _NOT_PROSE_WORDS:
         return False
-    return bool(words & set(MCP_PROSE_KEYS)) or any(p in str(key).lower() for p in ("body", "comment"))
+    return bool(words & (set(MCP_PROSE_KEYS) | set(extra))) or any(p in str(key).lower() for p in ("body", "comment"))
 
 
-def mcp_prose(tool_input):
+def mcp_prose(tool_input, extra=()):
     """Every prose string in an MCP payload, at any depth.
 
     A ticket or issue payload nests freely -- a field inside `fields`, an ADF
@@ -194,7 +198,7 @@ def mcp_prose(tool_input):
     def grab(node, prose=False):
         if isinstance(node, dict):
             for k, v in node.items():
-                grab(v, _is_prose_key(k))
+                grab(v, _is_prose_key(k, extra))
         elif isinstance(node, list):
             for item in node:
                 grab(item, prose)
@@ -726,7 +730,7 @@ def prose_blobs(tool, tool_input, cwd=None):
         tool_input = {}
 
     if MCP_GATED.match(tool):
-        return mcp_prose(tool_input)
+        return mcp_prose(tool_input, SUCCESS_PROSE_KEYS if _SUCCESS_TOOL.match(tool) else ())
 
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         types = _LOCAL["prose_frontmatter_types"]
