@@ -51,7 +51,7 @@ Requires `python3`.
 
 Claude Code decides what a failed hook does, so the results below come from its docs, not from devibe code.
 
-- Hook timeout, command hooks: `asn_lint_hook.py` runs with `timeout: 15` and `voice_gate.py` with `timeout: 10`. At the limit Claude Code cancels the hook and discards its output, so no decision is rendered. A timed-out PreToolUse command hook does not block the call unless the hook sets `onFailure: "block"`, so the voice gate fails open when it stalls.
+- Hook timeout, command hooks: `asn_lint_hook.py` runs with `timeout: 15` and `voice_gate.py` with `timeout: 10`. At the limit Claude Code cancels the hook and discards its output, so no decision is rendered. The docs do not say what a timed-out PreToolUse command hook decides, so treat the gate as best-effort when it stalls.
 - Hook timeout, prompt hook: the routing prompt sets `timeout: 30`, which is also Claude Code's default for prompt hooks. The docs do not say what a timed-out prompt hook decides.
 - Malformed JSON, command hooks: a hook that exits 0 but prints JSON that cannot be parsed or fails schema validation is a non-blocking error. The action goes ahead and Claude Code shows a `<hook name> hook error` notice. To block on a broken hook, exit 2; `voice_gate.py` exits 2 on a missing or corrupt profile.
 - Malformed JSON, prompt hook: the docs do not say what happens when the model's `{"ok": ...}` answer is malformed.

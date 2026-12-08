@@ -8,7 +8,7 @@
 export VOICE_PROFILE=/path/to/your-profile.json
 ```
 
-The gate reads that file instead of `default.json`. A missing or corrupt file blocks the call (exit 2) rather than passing prose. The rewrite agent and `final_check.py` do not read a profile; edit `agents/voice.md` and `final_check.py` if your house style differs.
+The gate reads that file instead of `default.json`. A missing or corrupt file blocks the call (exit 2) rather than passing prose. The rewrite agent and `final_check.py` do not read a profile; edit `agents/voice.md` and `skills/voice/scripts/final_check.py` if your house style differs.
 
 ## Derive it
 

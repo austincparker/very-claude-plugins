@@ -183,15 +183,15 @@ Show the user:
 1. The gated rewrite.
 2. The agent's `## Changes` list, plus anything the gate corrected or reverted.
 3. The agent's `## Flagged, not fixed` items, if any. For each gloss candidate, you
-   know the reader and the agent doesn't: add a short explanation in parentheses
-   where it helps, or leave the term as it is.
+   know the reader and the agent doesn't: show the explanation beside the rewrite,
+   not in it. If you do add it in parentheses, run `final_check.py` on the result again.
 
 The original stays available. Sending, posting, and publishing are the user's acts —
 this skill never performs them, even when the destination tool is connected.
 
 ## Using your own profile
 
-The habits above are a default register. The gate's
+The register defaults in `agents/voice.md` are a starting point. The gate's
 tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and
 the gate reads whichever profile it is pointed at.
 
@@ -203,7 +203,7 @@ two-sided bar: a rule ships only at zero hits in your writing and material hits 
 the model's. A profile
 measures tells; the rewrite is what fixes them, and that is this skill.
 
-A profile changes only the gate. The agent's habits and `final_check.py`'s em dash,
+A profile changes only the gate. The agent's register defaults and `final_check.py`'s em dash,
 arrow and American-spelling rules are fixed, so a custom profile and the rewrite can
 disagree: edit `agents/voice.md` and `final_check.py` to match.
 
@@ -220,7 +220,7 @@ disagree: edit `agents/voice.md` and `final_check.py` to match.
   argument, narrative, and very short messages stay prose.
 - **Grammar and spelling stay correct, in American English.** Write color, behavior,
   organize, analyze, license, gray, toward, catalog, dialog, defense — never the British
-  variants. The voice habits govern register and rhythm, never correctness. Relaxed is
+  variants. The register defaults govern register and rhythm, never correctness. Relaxed is
   not sloppy. Fix errors found in a draft; never add one to sound casual.
 - **Punctuation is house style.** Two thoughts join with a spaced hyphen (`the boats
   were filling with water fast - I didn't know what to do`), never an em dash. Arrows

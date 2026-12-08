@@ -1,6 +1,6 @@
 {
   "profile": "default",
-  "method": "Two corpora: your own writing and a model's. A rule ships only at zero hits in your writing and material hits in the model's.",
+  "method": "Two corpora: the author's own writing and a model's. A rule ships only at zero hits in your writing and material hits in the model's.",
   "note": "A starting point, not a universal AI-slop list. Point VOICE_PROFILE at your own profile to replace it. A rule belongs here only if it almost never appears in your own writing and shows up often in machine drafts.",
   "structural": {
     "paired_dashes": {
