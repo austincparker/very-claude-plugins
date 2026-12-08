@@ -147,13 +147,15 @@ def detect(text, rules):
 # ---- which calls carry prose --------------------------------------------
 # Anything that puts words in front of another person.
 #
-# The server segment is any name containing `github` or `Gmail`, so a
+# The server segment is any name containing `github`, `Gmail` or `Success`, so a
 # plugin-namespaced or renamed server is gated too. hooks.json's matcher is this
 # pattern plus the file and shell tools; a test holds the two equal.
 MCP_GATED = re.compile(
     r"^mcp__(?:"
     r"\w*(?:github|GitHub)\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)"
     r"|\w*(?:Gmail|gmail)\w*__(?:send_message|create_draft|update_draft|reply|forward)"
+    r"|\w*(?:Success|success)\w*__(?:createComment|createIssue|createTodo|createHeadline"
+    r"|createMilestone|updateIssue|updateTodo|createRock|updateRock)"
     r")$"
 )
 

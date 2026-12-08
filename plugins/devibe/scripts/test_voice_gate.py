@@ -259,6 +259,8 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         "mcp__github__create_issue",
         "mcp__plugin_dev_github__add_issue_comment",
         "mcp__claude_ai_GitHub_MCP__issue_write",
+        "mcp__claude_ai_Success__createComment",
+        "mcp__plugin_ops_success__updateRock",
     )
     # The first three are prefix-extensions of gated names. They are the shapes an
     # unanchored alternation lets through, and a fixture of merely-distinct names
@@ -273,6 +275,8 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         "mcp__github__add_reply_to_pull_request_comment",
         "mcp__github__merge_pull_request",
         "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Success__listIssues",
+        "mcp__claude_ai_Success__createCommentBatch",
         "mcp__claude_ai_Google_Drive__read_file_content",
         "mcp__claude_ai_Context7__query-docs",
         "mcp__claude_ai_Google_Calendar__list_events",
@@ -335,6 +339,52 @@ class TestHookMatcherTracksTheGate(unittest.TestCase):
         for tool in self.IGNORED:
             self.assertFalse(voice_gate.MCP_GATED.match(tool), f"fixture stale: {tool}")
             self.assertFalse(m.match(tool), f"matcher fires on {tool}; the gate ignores it")
+
+
+class TestSuccessCoCallsAreGated(unittest.TestCase):
+    """Each of the nine Success.co write calls is gated on its prose field, the
+    routing prompt takes it, and a read call stays ungated."""
+
+    CALLS = (
+        "createComment", "createIssue", "createTodo", "createHeadline",
+        "createMilestone", "updateIssue", "updateTodo", "createRock", "updateRock",
+    )
+
+    def test_each_call_is_gated_and_routed(self):
+        prompt = re.compile(TestHookMatcherTracksTheGate.PROMPT_MATCHER)
+        for name in self.CALLS:
+            tool = f"mcp__claude_ai_Success__{name}"
+            with self.subTest(tool=tool):
+                self.assertTrue(voice_gate.MCP_GATED.match(tool))
+                self.assertTrue(prompt.match(tool))
+                blobs = voice_gate.prose_blobs(tool, {"description": "worth noting this landed"})
+                self.assertEqual(len(blobs), 1, f"{tool} did not examine its prose field")
+
+
+class TestBundledProfileCarriesNoCorpusData(unittest.TestCase):
+    """The shipped profile describes rules, not the corpus they were measured on."""
+
+    FORBIDDEN = ("derived_from", "operator_hits", "model_hits", "operator_uses_them",
+                 "excluded_by_operator_statement", "tested")
+
+    def walk(self, node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield k
+                yield from self.walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from self.walk(v)
+
+    def test_no_measurement_keys(self):
+        keys = set(self.walk(PROFILE))
+        for key in self.FORBIDDEN:
+            with self.subTest(key=key):
+                self.assertNotIn(key, keys)
+
+    def test_the_gate_denies_without_a_corpus_size(self):
+        self.assertEqual(run_hook("mcp__github__add_issue_comment",
+                                  {"commentBody": "It is worth noting that a."}), (0, "deny"))
 
 
 class TestOutwardWriteStaysLinear(unittest.TestCase):

@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(?:mcp__(?:\\w*(?:github|GitHub)\\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)|\\w*(?:Gmail|gmail)\\w*__(?:send_message|create_draft|update_draft|reply|forward))|Bash|Write|Edit|MultiEdit|NotebookEdit)$",
+        "matcher": "^(?:mcp__(?:\\w*(?:github|GitHub)\\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)|\\w*(?:Gmail|gmail)\\w*__(?:send_message|create_draft|update_draft|reply|forward)|\\w*(?:Success|success)\\w*__(?:createComment|createIssue|createTodo|createHeadline|createMilestone|updateIssue|updateTodo|createRock|updateRock))|Bash|Write|Edit|MultiEdit|NotebookEdit)$",
         "hooks": [
           {
             "type": "command",
@@ -24,7 +24,7 @@
         ]
       },
       {
-        "matcher": "^(?:mcp__(?:\\w*(?:github|GitHub)\\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)))$",
+        "matcher": "^(?:mcp__(?:\\w*(?:github|GitHub)\\w*__(?:add_issue_comment|issue_write|create_issue|update_issue)|\\w*(?:Success|success)\\w*__(?:createComment|createIssue|createTodo|createHeadline|createMilestone|updateIssue|updateTodo|createRock|updateRock)))$",
         "hooks": [
           {
             "type": "prompt",
