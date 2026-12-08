@@ -130,7 +130,9 @@ is a concept-layer failure, not a successful trim.
 floor: no slang, no jokes, no warmer closer or greeting than the draft had, no softened
 bad news. Contractions, relaxed construction, and the occasional exclamation mark are
 sanctioned - they belong to the default register. Casualness that would embarrass
-the sender is not.
+the sender is not. The rewrite also treats the reader as intelligent: it adds no
+explanation of what was already plain, and every term it swapped for an everyday word
+means exactly what the original did.
 
 A failure at any layer: fix that section by hand against the original's meaning, or
 revert that section to the original text. Do not re-spawn hoping for better.
@@ -180,19 +182,22 @@ Show the user:
 
 1. The gated rewrite.
 2. The agent's `## Changes` list, plus anything the gate corrected or reverted.
-3. The agent's `## Flagged, not fixed` items, if any.
+3. The agent's `## Flagged, not fixed` items, if any. For each gloss candidate, you
+   know the reader and the agent doesn't: add a short explanation in parentheses
+   where it helps, or leave the term as it is.
 
 The original stays available. Sending, posting, and publishing are the user's acts —
 this skill never performs them, even when the destination tool is connected.
 
-## Using this on someone else's voice
+## Using your own profile
 
 The habits above are a default register. The gate's
-measured tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and
+tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and
 the gate reads whichever profile it is pointed at.
 
     VOICE_PROFILE=/path/to/your-profile.json
 
+`scripts/profiles/README.md` shows how to derive and keep a personal profile private.
 Derive your own from two corpora, your writing against a model's, and keep the
 two-sided bar: a rule ships only at zero hits in your writing and material hits in
 the model's. A profile
@@ -204,10 +209,9 @@ disagree: edit `agents/voice.md` and `final_check.py` to match.
 
 ## Boundaries
 
-- **Voice habits are a default register, not the user's own voice.** The agent carries
-  a set of habits - spaced hyphens, `Hey <name>` openers, "just" as a softener, short
-  replies left short, problems stated with the next action and no apology spiral.
-  Lean toward those. They suit plain professional correspondence, so do not claim a
+- **The agent's register is a default, not the user's own voice.** It leans toward
+  spaced hyphens, plain wording, and problems stated with the next action and no
+  apology spiral. Those suit plain professional correspondence, so do not claim a
   match outside it, and never claim the output "sounds like" the user.
 - **The formality floor holds.** Relaxing stiff phrasing is the job; dropping below
   what the destination demands is not. A legal notice stays a legal notice.
