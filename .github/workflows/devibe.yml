@@ -1,0 +1,47 @@
+name: devibe
+
+on:
+  pull_request:
+    paths:
+      - plugins/devibe/**
+      - .github/workflows/devibe.yml
+  push:
+    branches: [main]
+    paths:
+      - plugins/devibe/**
+      - .github/workflows/devibe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  devibe-tests:
+    name: devibe-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.x"
+
+      - name: Voice gate
+        run: python3 plugins/devibe/scripts/test_voice_gate.py
+
+      - name: Final check
+        run: python3 plugins/devibe/scripts/test_final_check.py
+
+      - name: Code spans
+        run: python3 plugins/devibe/scripts/test_voice_code_spans.py
+
+      - name: asn-lint hook
+        run: python3 plugins/devibe/scripts/test_asn_lint_hook.py
+
+      - name: asn-lint
+        run: python3 plugins/devibe/scripts/test_asn_lint.py
