@@ -1,5 +1,6 @@
 {
   "profile": "default",
+  "method": "Two corpora: your own writing and a model's. A rule ships only at zero hits in your writing and material hits in the model's.",
   "note": "A starting point, not a universal AI-slop list. Point VOICE_PROFILE at your own profile to replace it. A rule belongs here only if it almost never appears in your own writing and shows up often in machine drafts.",
   "structural": {
     "paired_dashes": {
@@ -48,6 +49,7 @@
     ]
   },
   "crowd_list_audit": {
+    "result": "Generic lists of AI words did not survive that test: most candidates were ordinary vocabulary for human writers or too rare to matter.",
     "lesson": "A crowd-sourced slop list is a hypothesis generator, not a ruleset. Measure every candidate against the author's own writing before adopting it."
   },
   "rejected": {
