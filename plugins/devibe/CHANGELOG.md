@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0] - 2026-12-08
+
+### Added
+
+- The voice gate and both `hooks.json` matchers cover Success.co write tools (`createComment`, `createIssue`, `createTodo`, `createHeadline`, `createMilestone`, `updateIssue`, `updateTodo`, `createRock`, `updateRock`) on any MCP server whose name contains `Success` or `success`. The routing prompt covers them too.
+- The voice rewriter treats the reader as intelligent and, given a reasonable choice, uses the words most people understand. On a 50/50 split it keeps the precise term and flags it as a gloss candidate; the skill's present step has the author add a short parenthetical where one helps.
+- `scripts/profiles/README.md` explains how to derive your own profile from two corpora and keep it private.
+- The README's "Hook timeout and malformed output" section says what Claude Code does when a devibe hook times out or prints malformed JSON, and names 2.1.139 as the minimum version for `continueOnBlock`.
+
+### Changed
+
+- The bundled profile ships rules and method only: no corpus sizes, hit counts or lists of what a given writer uses. Its guidance strings describe the pattern and the fix.
+- `agents/voice.md` states its register as defaults for correspondence, not as habits observed in a sample of one person's mail. `skills/voice/SKILL.md` says the same under "Using your own profile" and "Boundaries".
+
 ## [1.0.1] - 2026-11-13
 
 ### Fixed
