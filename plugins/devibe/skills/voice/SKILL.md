@@ -182,14 +182,14 @@ Show the user:
 
 1. The gated rewrite.
 2. The agent's `## Changes` list, plus anything the gate corrected or reverted.
-3. The agent's `## Flagged, not fixed` items, if any. For each gloss candidate, you
-   know the reader and the agent doesn't: show the explanation beside the rewrite,
-   not in it. If you do add it in parentheses, run `final_check.py` on the result again.
+3. The agent's `## Flagged, not fixed` items, if any. For each gloss candidate, the
+   author knows the reader and the agent does not: show the explanation beside the
+   rewrite, not in it. After adding it in parentheses, run `final_check.py` on the result again.
 
 The original stays available. Sending, posting, and publishing are the user's acts —
 this skill never performs them, even when the destination tool is connected.
 
-## Using your own profile
+## Using a personal profile
 
 The register defaults in `agents/voice.md` are a starting point. The gate's
 tells are data in `${CLAUDE_PLUGIN_ROOT}/scripts/profiles/default.json`, and

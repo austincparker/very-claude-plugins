@@ -33,6 +33,18 @@ Shapes 1, 6 and 7: skills, hooks and one agent that catch AI narration defects i
 - `VOICE_PROFILE=/path/to/profile.json` points the gate at another profile; `scripts/profiles/README.md` covers deriving one and keeping it private. A missing or corrupt profile exits 2 rather than passing prose.
 - A wrapper adds local publish paths without forking: `voice_gate.register_local(publish_scripts=[...], prose_frontmatter_types=[...])`, then `voice_gate.main()`.
 
+## Hook timeout and malformed output
+
+Claude Code decides what a failed hook does, so the results below come from its docs, not from devibe code.
+
+- Hook timeout, command hooks: `asn_lint_hook.py` runs with `timeout: 15` and `voice_gate.py` with `timeout: 10`. At the limit Claude Code cancels the hook and discards its output, so no decision is rendered. The docs do not say what a timed-out PreToolUse command hook decides, so treat the gate as best-effort when it stalls.
+- Hook timeout, prompt hook: the routing prompt sets `timeout: 30`, which is also Claude Code's default for prompt hooks. The docs do not say what a timed-out prompt hook decides.
+- Malformed JSON, command hooks: a hook that exits 0 but prints JSON that cannot be parsed or fails schema validation is a non-blocking error. The action goes ahead and Claude Code shows a `<hook name> hook error` notice. To block on a broken hook, exit 2; `voice_gate.py` exits 2 on a missing or corrupt profile.
+- Malformed JSON, prompt hook: the docs do not say what happens when the model's `{"ok": ...}` answer is malformed.
+- Minimum Claude Code version for `continueOnBlock`: 2.1.139, the changelog entry that added the option, written for PostToolUse, so the PreToolUse minimum is unverified. The docs list it for PreToolUse too, which is where the routing prompt uses it, but the changelog gives no later version for that event. The prompt hook's `continueOnBlock: true` makes an `ok: false` reason return to Claude so it can run the voice skill and retry, instead of ending the turn.
+
+Sources: https://code.claude.com/docs/en/hooks (Timeouts, Exit code output, Prompt hook configuration, Response schema); https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md (2.1.139).
+
 ## Limits
 
 - The gate catches measured tells, not meaning or register; clearing it is not a voice pass.
@@ -46,15 +58,3 @@ Shapes 1, 6 and 7: skills, hooks and one agent that catch AI narration defects i
 `scripts/test_asn_lint.py`, `test_voice_gate.py`, `test_asn_lint_hook.py`, `test_final_check.py` and `test_voice_code_spans.py` run with `python3 <file>` or `python3 -m pytest <file>`. A new case must fail under the mutation it was written for.
 
 Requires `python3`.
-
-## Hook timeout and malformed output
-
-Claude Code decides what a failed hook does, so the results below come from its docs, not from devibe code.
-
-- Hook timeout, command hooks: `asn_lint_hook.py` runs with `timeout: 15` and `voice_gate.py` with `timeout: 10`. At the limit Claude Code cancels the hook and discards its output, so no decision is rendered. The docs do not say what a timed-out PreToolUse command hook decides, so treat the gate as best-effort when it stalls.
-- Hook timeout, prompt hook: the routing prompt sets `timeout: 30`, which is also Claude Code's default for prompt hooks. The docs do not say what a timed-out prompt hook decides.
-- Malformed JSON, command hooks: a hook that exits 0 but prints JSON that cannot be parsed or fails schema validation is a non-blocking error. The action goes ahead and Claude Code shows a `<hook name> hook error` notice. To block on a broken hook, exit 2; `voice_gate.py` exits 2 on a missing or corrupt profile.
-- Malformed JSON, prompt hook: the docs do not say what happens when the model's `{"ok": ...}` answer is malformed.
-- Minimum Claude Code version for `continueOnBlock`: 2.1.139, the changelog entry that added the option, written for PostToolUse. The docs list it for PreToolUse too, which is where the routing prompt uses it, but the changelog gives no later version for that event. The prompt hook's `continueOnBlock: true` makes an `ok: false` reason return to Claude so it can run the voice skill and retry, instead of ending the turn.
-
-Sources: https://code.claude.com/docs/en/hooks (Timeouts, Exit code output, Prompt hook configuration, Response schema); https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md (2.1.139).

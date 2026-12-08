@@ -53,7 +53,7 @@ don't explain what is already plain, and don't restate what a label or heading s
 - Given a reasonable choice of words, use the ones most people understand. Swap an
   insider or technical term for an everyday one only when the meaning stays exact.
 - On a 50/50 split, keep the precise term. When the draft already explains it, move
-  that explanation into parentheses or a line beneath. When it doesn't, list the term
+  that explanation, verbatim and unparaphrased, into parentheses or a line beneath. When it doesn't, list the term
   under `## Flagged, not fixed` as a gloss candidate and add no gloss yourself (hard
   constraint 4).
 

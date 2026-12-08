@@ -373,6 +373,17 @@ class TestNameIsProseOnlyOnSuccessTools(unittest.TestCase):
         tool = "mcp__plugin_ops_success-co__createTodo"
         self.assertEqual(len(voice_gate.prose_blobs(tool, {"name": "worth noting"})), 1)
 
+    def test_nested_name_is_a_reference_not_prose(self):
+        tool = "mcp__claude_ai_Success__createTodo"
+        payload = {"name": "ok", "attendees": [{"name": "Bob Worth Noting"}], "owner": {"headline": "x"}}
+        self.assertEqual(voice_gate.prose_blobs(tool, payload), ["ok"])
+
+    def test_only_whole_word_success_servers_are_gated(self):
+        for tool in ("mcp__successtracker__createIssue", "mcp__successful-deploys__createComment",
+                     "mcp__plugin_hr_successfactors__createTodo"):
+            with self.subTest(tool=tool):
+                self.assertFalse(voice_gate.MCP_GATED.match(tool))
+
 
 class TestBundledProfileCarriesNoCorpusData(unittest.TestCase):
     """The shipped profile describes rules, not the corpus they were measured on."""

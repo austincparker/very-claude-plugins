@@ -49,7 +49,7 @@
     ]
   },
   "crowd_list_audit": {
-    "result": "Generic lists of AI words did not survive that test: most candidates were ordinary vocabulary for human writers or too rare to matter.",
+    "instruction": "Expect most generic AI-word candidates to be ordinary vocabulary for human writers or too rare to matter; drop each one the author's own writing does not bear out.",
     "lesson": "A crowd-sourced slop list is a hypothesis generator, not a ruleset. Measure every candidate against the author's own writing before adopting it."
   },
   "rejected": {
