@@ -31,7 +31,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 | `/nudge pause` / `pause until 14:30` / `pause tomorrow` | hold until `/nudge resume`, until that time, or until your wake-up time tomorrow |
 | `/nudge resume` | end a snooze or pause |
 
-Claude gets a `nudge` tool that sets, lists and cancels nudges one at a time, so plain requests work. Cancelling all of them takes your own `/nudge cancel all`. Nudge text is cut to 200 characters with control characters removed, and you can keep up to 100 nudges.
+Claude gets a `nudge` tool that sets, lists and cancels nudges one at a time, so plain requests work. It also gets a `set_goal` tool that runs `/goal <condition>` when the turn ends, replacing any active goal; the condition takes up to 4,000 characters. Cancelling all of them takes your own `/nudge cancel all`. Nudge text is cut to 200 characters with control characters removed, and you can keep up to 100 nudges.
 
 ## Settings
 
@@ -214,7 +214,7 @@ The idle nudge runs a skill named `idle-nudge`. A skill of your own with that na
 
 ## Idle nudge
 
-The `nudgewhen:idle-nudge` skill asks whether the session truly needs to sit idle. It lists what the session waits on, hands off to a detached script or job whatever needs no judgment, and ends with one line saying the session can close, or one `Needs me` line per wait that still needs it, each followed by up to four short sentences. Run it by hand anytime.
+The `nudgewhen:idle-nudge` skill asks whether the session truly needs to sit idle. It first has the session state the complete end state it is aiming for and sets that as the session's `/goal` with the `set_goal` tool. It lists what the session waits on, hands off to a detached script or job whatever needs no judgment, and ends with one line saying the session can close, or one `Needs me` line per wait that still needs it, each followed by up to four short sentences. Run it by hand anytime.
 
 Turn on **Nudge sessions when idle?** and nudgewhen runs it for you. When Claude ends a turn still holding waits and you send no prompt for two minutes, it runs the nudge. Waits are background shells, agents, workflows, monitors Claude started, and scheduled wake-ups. It runs once per wait: the same waits never trigger it twice, a new one does. A draft in your prompt box holds it off a minute at a time, for up to five minutes. Nudge skills says which skill runs.
 
