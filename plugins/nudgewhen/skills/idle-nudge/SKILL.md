@@ -13,6 +13,10 @@ Every wait has somewhere better to be: hand it to a detached owner that outlives
 
 There is one way to stay idle: a valid reason. A wait is a valid reason only when both hold: the step after it needs this session's judgment and cannot be written down now as commands plus pass/fail checks, and something that matters is lost if this session closes first (a merge, a deploy, shipped or client work, data). State that reason in a `Needs me` line (the last section), naming what would be lost. These are not valid reasons: "it is still running", "it might need me", "it is easier to watch it here", "I will check back", or a result nobody will act on.
 
+## First: set the goal
+
+State the complete end state you are aiming for, written so an evaluator can verify it from this conversation: one measurable end state, the check that proves it, and constraints that must hold. Then call the `set_goal` tool (`mcp__nudgewhen__set_goal`) with that text as `condition`; load it with ToolSearch when it is deferred. It sets the session's `/goal` when this turn ends.
+
 ## 1. List every wait
 
 Background shells, agents and teammates, workflows, monitors, crons, wake-ups and loops, and anything outside the session that the session intends to check back on: CI, a deploy, a merge queue, another worker. One line each: what it waits for, and what happens after. If nothing is waiting, end with `Can close: 0 waits.` and stop.
