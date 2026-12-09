@@ -114,19 +114,32 @@ test('refusals queue nothing', async ($, on) => {
   expect(seen.runs).toEqual([])
 })
 
-test('an agent turn or an aborted turn leaves the goal queued for the main turn', async ($, on) => {
+test('an agent turn leaves the goal queued for the main turn; an aborted main turn drops it', async ($, on) => {
   const { clock, seen } = world(on)
   await start($)
   await setGoal($, 'done')
   await endTurn($, { agentId: 'agent-1' })
   await clock.advance(0)
   expect(seen.runs).toEqual([])
-  await endTurn($, { isAborted: true })
-  await clock.advance(0)
-  expect(seen.runs).toEqual([])
+  await endTurn($, { agentId: 'agent-1', isAborted: true })
   await endTurn($)
   await clock.advance(0)
   expect(seen.runs).toEqual(['/goal done'])
+  await setGoal($, 'stale')
+  await endTurn($, { isAborted: true })
+  await endTurn($)
+  await clock.advance(0)
+  expect(seen.runs).toEqual(['/goal done'])
+})
+
+test('a subagent call queues nothing', async ($, on) => {
+  const { clock, seen } = world(on)
+  await start($)
+  const r = await $.tool.call({ tool: GOAL_TOOL, condition: 'x', agentId: 'agent-1' })
+  expect(r.result).toMatch(/^Only the main session/)
+  await endTurn($)
+  await clock.advance(0)
+  expect(seen.runs).toEqual([])
 })
 
 test('a failed run says so in a toast and is not retried', async ($, on) => {

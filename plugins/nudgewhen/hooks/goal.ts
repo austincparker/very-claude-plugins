@@ -71,6 +71,9 @@ export function registerGoal(on: On): void {
   drop()
 
   on('tool.call', { tool: GOAL_TOOL }, async ($, e) => {
+    if ((e as unknown as Record<string, unknown>).agentId !== undefined) {
+      return { result: 'Only the main session sets the goal; ask it to call set_goal. No goal was set.' }
+    }
     const checked = checkCondition((e as unknown as Record<string, unknown>).condition)
     if ('refusal' in checked) return { result: checked.refusal }
     const replaced = goal.pending !== undefined
@@ -79,6 +82,12 @@ export function registerGoal(on: On): void {
       result: `${replaced ? 'Replaced the queued goal. ' : ''}Goal queued: /goal runs with it when this turn ends, replacing any active goal.`,
     }
   }).catch((_$, _e, next) => ({ deny: `nudgewhen failed: ${logText(next.error)}` }))
+
+  // An interrupted turn changes direction, so its queued goal is dropped.
+  on('turn.complete', { isAborted: true }, async (_$, e, next) => {
+    if (e.agentId === undefined) drop()
+    return next(e)
+  })
 
   // `$.command.run` rejects inside a hook the turn waits on, so the run waits for a timer after the turn ends.
   on('turn.complete', { isAborted: false }, async ($, e, next) => {

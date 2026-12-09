@@ -5,7 +5,8 @@
 ### Added
 
 - A `set_goal` tool. Claude passes a `condition` of up to 4,000 characters, and nudgewhen runs `/goal <condition>` when the turn ends, replacing any active goal. A newer call before the turn ends replaces the queued one.
-- The idle nudge first asks the session for the complete end state it is aiming for (one measurable end state, the check that proves it, and the constraints that must hold) and sets it as the session's goal through `set_goal`.
+- When the idle nudge finds a wait, it asks the session for the complete end state it is aiming for (one measurable end state, the check that proves it, and the constraints that must hold) and sets it as the session's goal through `set_goal`, leaving a user goal that already covers it.
+- `set_goal` ignores subagent calls, and an interrupted turn drops the queued goal.
 
 ## [0.5.1]
 
