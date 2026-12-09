@@ -1,6 +1,6 @@
 ---
 name: idle-nudge
-description: This skill should be used when asked for an "idle nudge", "is it necessary to sit idle" or "does this session need to stay open", when nudgewhen nudges the session idle, or before ending a turn to wait on CI, a deploy, a merge queue, an agent or a scheduled wake-up.
+description: This skill should be used when asked for an "idle nudge", "set the session goal", "is it necessary to sit idle" or "does this session need to stay open", when nudgewhen nudges the session idle, or before ending a turn to wait on CI, a deploy, a merge queue, an agent or a scheduled wake-up.
 ---
 
 # Idle nudge
@@ -15,17 +15,25 @@ There is one way to stay idle: a valid reason. A wait is a valid reason only whe
 
 ## 1. List every wait
 
-Background shells, agents and teammates, workflows, monitors, crons, wake-ups and loops, and anything outside the session that the session intends to check back on: CI, a deploy, a merge queue, another worker. One line each: what it waits for, and what happens after. If nothing is waiting, end with `Can close: 0 waits.` and stop.
+Background shells, agents and teammates, workflows, monitors, crons, wake-ups and loops, and anything outside the session that the session intends to check back on: CI, a deploy, a merge queue, another worker. One line each: what it waits for, and what happens after. If nothing is waiting, end with `Can close: 0 waits.` and stop; set no goal.
 
-## 2. Still wanted?
+## 2. Set the goal
+
+Do this only when at least one wait is listed. State the complete end state the session is aiming for, written so an evaluator can verify it from the conversation: one measurable end state, the check that proves it, and constraints that must hold.
+
+- When the user set a `/goal` this session and it still covers that end state, leave it and set nothing.
+- Otherwise call the `set_goal` tool with that text as `condition`; load it with ToolSearch when it is deferred. Its name carries the plugin's prefix, such as `mcp__nudgewhen__set_goal` or `mcp__plugin_nudgewhen_nudgewhen__set_goal`. It runs `/goal` when this turn ends, replacing any active goal, so name in the reply any goal it replaces.
+- When the tool is absent or refuses, state the end state in the reply and set no goal.
+
+## 3. Still wanted?
 
 For each wait, check that its result will still be used when it lands: the base branch has not moved under it, the commit is not superseded, the PR is still open. Cancel or restart a stale one. A wait whose result nobody will act on is not wanted: stop it now and say so in one line.
 
-## 3. Decide
+## 4. Decide
 
 A wait needs this session only when both tests from the intro hold: the step after it needs judgment that cannot be written down now as commands plus pass/fail checks, and something that matters is lost if the session closes first. Fixed commands, gates with exit codes, bounded retries and notifications are mechanical. When in doubt, it is mechanical: hand it off.
 
-## 4. Hand off the mechanical ones
+## 5. Hand off the mechanical ones
 
 Give each to a detached owner that outlives the session: a `nohup` or `setsid` script with a log, a terminal tab or multiplexer window, a system scheduler, CI or a hosted job, or the forge's auto-merge behind required checks. Never use a background shell or in-process agent of this session; both end with it. When the host offers no detached owner, keep the wait running: report it as `Needs me` if closing would lose something that matters, otherwise add a one-line note and no `Needs me` line.
 
@@ -33,13 +41,13 @@ Give each to a detached owner that outlives the session: a `nohup` or `setsid` s
 - Start the owner first and confirm it runs (its pid, its first log line). Then stop the in-session copy: stop the task, delete the cron.
 - When a nudge started this run, it already listed the waits in its toast; start from that list and confirm each against the session's own tasks.
 
-## 5. Record
+## 6. Record
 
 One line per wait, in the reply and in the project's handoff notes if it keeps any:
 
 `<wait> -> <owner and pid/job id> -> <log path> -> <what done looks like> -> <what a failure leaves>`
 
-## 6. End with the summary line
+## 7. End with the summary line
 
 `Can close: <n> waits handed off; record: <where>.`
 
