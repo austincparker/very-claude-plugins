@@ -37,6 +37,7 @@ import type { Kind, Line, Tone } from './lines'
 import { SESSION_ID, carried, register as registerStatusLine, segmentFile, stateDir } from './statusline'
 import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleArgv, ttyPath } from './titles'
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
+import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
 import { diff, readBaseline, scan, summarize } from './rules'
 import type { Nudge } from './schedule'
@@ -1222,6 +1223,7 @@ export const register: Register = (on, options) => {
   state.warnings = read.warnings
   registerStatusLine(on, options)
   registerIdle(on, options)
+  registerGoal(on)
 
   on('session.start', async ($, e, next) => {
     state.sessionId = await $.session.id()
@@ -1248,6 +1250,7 @@ export const register: Register = (on, options) => {
         },
       },
     })
+    await startGoal($)
     if (e.isInteractive) {
       await $.store.set('lastInput', await $.clock.now())
       void sweepStale($).catch(() => undefined)
@@ -1285,6 +1288,7 @@ export const register: Register = (on, options) => {
     state.filePath = undefined
     state.fileBody = undefined
     state.fileAt = 0
+    endGoal()
     await endIdle($).catch(() => undefined)
     return next(e)
   })
