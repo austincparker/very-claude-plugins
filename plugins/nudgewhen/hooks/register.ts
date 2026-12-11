@@ -39,7 +39,6 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
-import { diff, readBaseline, scan, summarize } from './rules'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -70,8 +69,6 @@ type Fired = { id: number; text: string; at: number }
 type Source = 'ioreg' | 'xprintidle' | 'prompts'
 
 const TICK_MS = 15_000
-const RULES_SCAN_MS = 5 * MINUTE
-const RULES_GAP_MS = 12 * 60 * MINUTE
 const AGENT_EVERY_MS = 30 * MINUTE
 const SHOW_FIRED_MS = 10 * MINUTE
 const LOG_MAX = 5000
@@ -100,9 +97,6 @@ const fresh = () => ({
   probedAt: 0,
   sessionId: '',
   cwd: '',
-  skipped: new Set<string>(),
-  rulesAt: undefined as number | undefined,
-  rulesRun: undefined as Promise<unknown> | undefined,
   lastAgentNudge: 0,
   lastStatus: undefined as string | undefined,
   fileBody: undefined as string | undefined,
@@ -658,41 +652,6 @@ async function redraw($: EngineInterface) {
   }
 }
 
-/** Scans at session start, then at most every five minutes. Counts the rules and protections in the listed files against the stored baseline; one toast under the vulgar tone when any grew. The baseline moves under every tone and hold. */
-async function checkRules($: EngineInterface) {
-  const at = await $.clock.now()
-  if (state.rulesAt !== undefined && at - state.rulesAt < RULES_SCAN_MS) return
-  state.rulesAt = at
-  const stop = state.stop
-  const isLive = () => state.stop === stop && !state.isEnded
-  const failed = new Set<string>()
-  const seen = await scan($, state.cwd, (path, err, scope) => {
-    failed.add(scope)
-    if (state.skipped.has(path)) return
-    state.skipped.add(path)
-    $.ui.log(`nudgewhen: rules check skipped ${path}: ${logText(err)}`, { to: 'debug' })
-  })
-  if (!isLive()) return
-  const line = await locked(async () => {
-    if (!isLive()) return null
-    const stored = await $.store.get('rulesScopes')
-    const known = new Set(Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : [])
-    const { next, added } = diff(readBaseline(await $.store.get('rules')), seen, known)
-    await $.store.set('rules', next)
-    const looked = new Set(seen.map(s => s.scope))
-    for (const s of looked) if (!failed.has(s)) known.add(s)
-    await $.store.set('rulesScopes', [...known])
-    if (added.length === 0 || state.cfg.tone !== 'vulgar') return null
-    const now = await $.clock.now()
-    const last = await $.store.get('rulesShownAt')
-    if ((await isHeldNow($, now)) || (typeof last === 'number' && now - last < RULES_GAP_MS) || (await draw($)) >= 1 / 3) return null
-    const shown = await say($, 'rules', { text: summarize(added) })
-    if (shown !== null) await $.store.set('rulesShownAt', now)
-    return shown
-  })
-  if (line !== null && isLive()) $.ui.toast(line, { timeoutMs: 12_000 })
-}
-
 async function tick($: EngineInterface) {
   if (state.isBusy) return
   state.isBusy = true
@@ -701,7 +660,6 @@ async function tick($: EngineInterface) {
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
-    if (!state.rulesRun) state.rulesRun = track(checkRules($)).catch(err => $.ui.log(`nudgewhen: ${logText(err)}`, { to: 'debug' })).finally(() => { state.rulesRun = undefined })
     void track(pollCloud($)).catch(err => $.ui.log(`nudgewhen: ${logText(err)}`, { to: 'debug' }))
     void track(fetchHostedStatus($)).catch(() => undefined)
     if (state.stop === stop) await refreshStatus($)
@@ -1215,8 +1173,8 @@ async function noteInput($: EngineInterface) {
 export const register: Register = (on, options) => {
   state.stop?.()
   setHosted(undefined)
-  const { queue, isBusy, cloudRun, statusRun, inflight, refresh, rulesRun } = state
-  Object.assign(state, fresh(), { queue, isBusy, cloudRun, statusRun, inflight, refresh, rulesRun })
+  const { queue, isBusy, cloudRun, statusRun, inflight, refresh } = state
+  Object.assign(state, fresh(), { queue, isBusy, cloudRun, statusRun, inflight, refresh })
   const read = config(options)
   state.cfg = read.cfg
   state.options = { ...options }
@@ -1228,7 +1186,6 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     state.sessionId = await $.session.id()
     state.cwd = e.cwd
-    state.rulesAt = undefined
     state.isEnded = false
     state.fileBody = undefined
     state.fileAt = 0
