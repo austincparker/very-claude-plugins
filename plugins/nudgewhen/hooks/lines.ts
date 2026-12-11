@@ -12,7 +12,7 @@ export const LINE_MAX = 200
 export const STARTER: Record<Kind, readonly string[]> = {
   break: ["You've been at it {minutes}m. Get up, drink some water, stretch your back.", '{minutes} minutes without moving. Get up and shake it out.', 'Break time, {minutes}m in. The code will still be there when you get back.'],
   reminder: ['You wanted to hear this: {text}', 'Reminder: {text}', 'Remember this? {text}'],
-  ci: ['CI failed: {text}', 'The build broke: {text}', 'Pipeline says no: {text}'],
+  ci: ['Pipeline shit the bed: {text}', 'CI failed: {text}', 'The build broke: {text}'],
   review: ['Somebody wants your opinion: {text}', 'Review time: {text}', 'Code is waiting on your review: {text}'],
   landed: ['It landed: {text}', 'Merged: {text}', 'Shipped: {text}'],
   any: ['Heads up: {text}'],

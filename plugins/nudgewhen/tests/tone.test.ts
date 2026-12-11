@@ -323,8 +323,12 @@ test('only faces 1, 2 and 3 of the d20 earn an insult, and only a 1 earns both',
   expect(earned.filter(e => e.asshole && e.lard).length).toBe(1)
 })
 
-test('no starter line swears; the d20 insults are the only vulgar words', () => {
-  for (const kind of KINDS) for (const l of STARTER[kind]) expect(/asshole|lard|shit|fuck|damn|bastard|piss|dick|ass\b|pay attention/i.test(l)).toBe(false)
+// The operator picked these; every other starter stays clean.
+const VULGAR_STARTERS = ['Pipeline shit the bed: {text}']
+
+test('no starter line swears except the ones picked', () => {
+  for (const kind of KINDS) for (const l of STARTER[kind]) if (!VULGAR_STARTERS.includes(l)) expect(/asshole|lard|shit|fuck|damn|bastard|piss|dick|ass\b|pay attention/i.test(l)).toBe(false)
+  expect(STARTER.ci).toContain('Pipeline shit the bed: {text}')
 })
 
 for (const [u, want] of [[0, 'Hey asshole, move, you lump: tea, you fat lard.'], [0.05, 'Hey asshole, move, you lump: tea.']] as const) {
