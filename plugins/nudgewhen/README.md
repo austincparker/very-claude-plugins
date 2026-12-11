@@ -83,11 +83,11 @@ Add your own lines with `/nudge line add <kind> <text>`, see them with `/nudge l
 | `ci` | hosted CI nudges | `Pipeline shit the bed: {text}` |
 | `review` | hosted review requests and reviews | `Somebody wants your damn opinion: {text}` |
 | `landed` | hosted pull request landed nudges | `Merged. Fuck yeah: {text}` |
-| `any` | any kind with no line of its own | `Not to be a dick, but: {text}` |
+| `any` | any kind with no line of its own | `Heads up: {text}` |
 
 `{minutes}` is how long you have been sitting (in `break` lines) and `{text}` is the nudge's own text. A line with no `{text}` gets the nudge text added after ` - `. Sit, bed and wake lines are not kept: those show only in the status line.
 
-Under `vulgar`, about one line in four ends in ", you fat lard." (", you fat lard?" when it asks a question) in place of its own ending.
+Under `vulgar`, each line rolls a d20. A 2 opens it with "Hey asshole,", a 3 ends it in ", you fat lard." (", you fat lard?" when it asks a question), and a natural 1 does both. A 4 or higher leaves it alone, so about one line in seven gets an insult and one in twenty gets both.
 
 The status entry, `/nudge list` and the setup hints stay plain whatever the tone. Your lines stay on your machine and are never sent to the hosted server.
 

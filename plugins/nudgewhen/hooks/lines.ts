@@ -15,7 +15,7 @@ export const STARTER: Record<Kind, readonly string[]> = {
   ci: ['CI shit the bed: {text}', 'Well, fuck. {text}', 'Pipeline says no, and it says it with contempt: {text}'],
   review: ['Somebody wants your damn opinion: {text}', 'Review time, you judgmental bastard: {text}', "Code is waiting for you to be a pedant about it: {text}"],
   landed: ['It landed. Holy shit, it actually landed: {text}', 'Merged. Fuck yeah: {text}', 'Shipped, you beautiful bastard: {text}'],
-  any: ['Hey, asshole, heads up: {text}', 'Not to be a dick, but: {text}', 'Pay attention, dammit: {text}'],
+  any: ['Heads up: {text}'],
 }
 
 export type Tone = 'plain' | 'vulgar'
@@ -70,12 +70,26 @@ export function readLines(v: unknown): Line[] {
     .slice(0, LINES_MAX)
 }
 
-/** `line` ending in ", you fat lard." (", you fat lard?" when it is a question) in place of its own ending, when `roll` is true. */
-export function larded(line: string, roll: boolean): string {
-  if (!roll) return line
-  const body = line.trimEnd()
-  const isQuestion = /\?[!?]*$/.test(body)
-  return `${body.replace(/[.!?\s]+$/, '')}, you fat lard${isQuestion ? '?' : '.'}`
+/** The face of a d20, 1 to 20, for a number in [0, 1). */
+export function d20(u: number): number {
+  return Math.min(20, Math.max(1, Math.floor(u * 20) + 1))
+}
+
+/** What a d20 face earns: "Hey asshole, " in front on a 2, ", you fat lard." at the end on a 3, both on a 1, nothing on 4 to 20. */
+export function insultFor(face: number): { asshole: boolean; lard: boolean } {
+  return { asshole: face === 1 || face === 2, lard: face === 1 || face === 3 }
+}
+
+/** `line` with "Hey asshole, " in front when `asshole`, and ending in ", you fat lard." (", you fat lard?" when it is a question) in place of its own ending when `lard`. */
+export function insulted(line: string, { asshole, lard }: { asshole: boolean; lard: boolean }): string {
+  let out = line
+  if (lard) {
+    const body = out.trimEnd()
+    const isQuestion = /\?[!?]*$/.test(body)
+    out = `${body.replace(/[.!?\s]+$/, '')}, you fat lard${isQuestion ? '?' : '.'}`
+  }
+  if (asshole) out = `Hey asshole, ${out.charAt(0).toLowerCase()}${out.slice(1)}`
+  return out
 }
 
 const choose = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)] as T

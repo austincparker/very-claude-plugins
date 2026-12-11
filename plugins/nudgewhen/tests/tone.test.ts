@@ -2,11 +2,11 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { KINDS, STARTER, fill, larded, kindForSource, render, parseLine, pickLine, readLines, readTone } from '../hooks/lines'
+import { KINDS, STARTER, d20, fill, insultFor, insulted, kindForSource, render, parseLine, pickLine, readLines, readTone } from '../hooks/lines'
 import type { Line } from '../hooks/lines'
 import { MINUTE } from '../hooks/schedule'
 
-// NUDGEWHEN_DICE fixes every draw; 0.5 loses the one-in-four fat-lard draw, so line texts stay exact.
+// NUDGEWHEN_DICE fixes every draw; 0.5 rolls an 11 on the d20, which earns no insult, so line texts stay exact.
 let diceValue = 0.5
 
 const SERVER = 'plugin:nudgewhen:nudgewhen'
@@ -276,20 +276,69 @@ test('lines never leave the machine', async ($, on) => {
   expect(shown.calls.join('')).not.toMatch(/secret-banter-xyz/)
 })
 
-const LARD: [string, string, boolean, string][] = [
-  ['ends in a period', 'Merged. Fuck yeah: fix login.', true, 'Merged. Fuck yeah: fix login, you fat lard.'],
-  ['ends in an exclamation mark', 'Ship it!', true, 'Ship it, you fat lard.'],
-  ['ends in a question mark', 'Seriously?', true, 'Seriously, you fat lard?'],
-  ['ends in ?!', 'Seriously?!', true, 'Seriously, you fat lard?'],
-  ['ends in !?', 'Seriously!?', true, 'Seriously, you fat lard?'],
-  ['has no punctuation', 'Move', true, 'Move, you fat lard.'],
-  ['has trailing spaces', 'Move.  ', true, 'Move, you fat lard.'],
-  ['has a question and trailing spaces', 'Move?  ', true, 'Move, you fat lard?'],
-  ['loses the roll', 'Move.', false, 'Move.'],
+type Earned = { asshole: boolean; lard: boolean }
+const NONE: Earned = { asshole: false, lard: false }
+const LARD: Earned = { asshole: false, lard: true }
+const ASS: Earned = { asshole: true, lard: false }
+const BOTH: Earned = { asshole: true, lard: true }
+
+const ENDINGS: [string, string, Earned, string][] = [
+  ['ends in a period', 'Merged. Fuck yeah: fix login.', LARD, 'Merged. Fuck yeah: fix login, you fat lard.'],
+  ['ends in an exclamation mark', 'Ship it!', LARD, 'Ship it, you fat lard.'],
+  ['ends in a question mark', 'Seriously?', LARD, 'Seriously, you fat lard?'],
+  ['ends in ?!', 'Seriously?!', LARD, 'Seriously, you fat lard?'],
+  ['ends in !?', 'Seriously!?', LARD, 'Seriously, you fat lard?'],
+  ['has no punctuation', 'Move', LARD, 'Move, you fat lard.'],
+  ['has trailing spaces', 'Move.  ', LARD, 'Move, you fat lard.'],
+  ['has a question and trailing spaces', 'Move?  ', LARD, 'Move, you fat lard?'],
+  ['gets the opener', 'Merged. Fuck yeah: fix login.', ASS, 'Hey asshole, merged. Fuck yeah: fix login.'],
+  ['gets both', 'Move.', BOTH, 'Hey asshole, move, you fat lard.'],
+  ['earns nothing', 'Move.', NONE, 'Move.'],
 ]
-for (const [name, line, roll, want] of LARD) {
-  test(`larded: a line that ${name}`, () => {
-    expect(larded(line, roll)).toBe(want)
+for (const [name, line, earned, want] of ENDINGS) {
+  test(`insulted: a line that ${name}`, () => {
+    expect(insulted(line, earned)).toBe(want)
+  })
+}
+
+const ROLLS: [number, number, Earned][] = [
+  [0, 1, BOTH],
+  [0.049, 1, BOTH],
+  [0.05, 2, ASS],
+  [0.1, 3, LARD],
+  [0.15, 4, NONE],
+  [0.5, 11, NONE],
+  [0.9999, 20, NONE],
+]
+for (const [u, face, earned] of ROLLS) {
+  test(`d20: a draw of ${u} rolls ${face}`, () => {
+    expect(d20(u)).toBe(face)
+    expect(insultFor(face)).toEqual(earned)
+  })
+}
+
+test('only faces 1, 2 and 3 of the d20 earn an insult, and only a 1 earns both', () => {
+  const earned = Array.from({ length: 20 }, (_, i) => insultFor(i + 1))
+  expect(earned.filter(e => e.asshole || e.lard).length).toBe(3)
+  expect(earned.filter(e => e.asshole && e.lard).length).toBe(1)
+})
+
+test('no starter line says asshole, pay attention or not to be a dick outright', () => {
+  for (const kind of KINDS) for (const l of STARTER[kind]) expect(/asshole|pay attention|not to be a dick/i.test(l)).toBe(false)
+})
+
+for (const [u, want] of [[0, 'Hey asshole, move, you lump: tea, you fat lard.'], [0.05, 'Hey asshole, move, you lump: tea.']] as const) {
+  test(`vulgar tone on a draw of ${u} shows ${want}`, { options: { tone: 'vulgar' } }, async ($, on) => {
+    const now = localAt(12)
+    diceValue = u
+    try {
+      const { clock, shown } = world(on, now, { lines: [{ kind: 'reminder', text: 'move, you lump: {text}.' }], nudges: [{ id: 1, text: 'tea', due: now - 1000 }] })
+      await start($)
+      await clock.settle()
+      expect(shown.toasts).toEqual([want])
+    } finally {
+      diceValue = 0.5
+    }
   })
 }
 
