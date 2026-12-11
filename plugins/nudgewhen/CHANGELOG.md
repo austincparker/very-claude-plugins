@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1]
+
+### Changed
+
+- The vulgar tone's starter lines are clean. The d20's "Hey asshole," and ", you fat lard." are its only vulgar words; your own lines say whatever you add.
+
 ## [0.7.0]
 
 ### Changed

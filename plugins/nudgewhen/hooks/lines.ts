@@ -8,13 +8,13 @@ export type Line = { kind: Kind; text: string }
 export const LINES_MAX = 200
 export const LINE_MAX = 200
 
-/** Crude starters, used while the tone is vulgar and the person has no line for the kind or `any`. `{minutes}` and `{text}` are filled in. */
+/** Starter lines, used while the tone is vulgar and the person has no line for the kind or `any`. `{minutes}` and `{text}` are filled in. */
 export const STARTER: Record<Kind, readonly string[]> = {
-  break: ["You've been at it {minutes}m. Go piss, drink some water, stretch your damn back.", '{minutes} minutes without moving. Get up and shake it out, you magnificent bastard.', 'Break time, {minutes}m in. The code will still be shit when you get back.'],
-  reminder: ['Get your shit together, you wanted to hear this: {text}', 'Reminder, you forgetful bastard: {text}', 'Hey, dumbass, remember this? {text}'],
-  ci: ['CI shit the bed: {text}', 'Well, fuck. {text}', 'Pipeline says no, and it says it with contempt: {text}'],
-  review: ['Somebody wants your damn opinion: {text}', 'Review time, you judgmental bastard: {text}', "Code is waiting for you to be a pedant about it: {text}"],
-  landed: ['It landed. Holy shit, it actually landed: {text}', 'Merged. Fuck yeah: {text}', 'Shipped, you beautiful bastard: {text}'],
+  break: ["You've been at it {minutes}m. Get up, drink some water, stretch your back.", '{minutes} minutes without moving. Get up and shake it out.', 'Break time, {minutes}m in. The code will still be there when you get back.'],
+  reminder: ['You wanted to hear this: {text}', 'Reminder: {text}', 'Remember this? {text}'],
+  ci: ['CI failed: {text}', 'The build broke: {text}', 'Pipeline says no: {text}'],
+  review: ['Somebody wants your opinion: {text}', 'Review time: {text}', 'Code is waiting on your review: {text}'],
+  landed: ['It landed: {text}', 'Merged: {text}', 'Shipped: {text}'],
   any: ['Heads up: {text}'],
 }
 
