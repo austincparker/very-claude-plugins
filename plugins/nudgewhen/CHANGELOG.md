@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1]
+
+### Removed
+
+- The `rules` line kind and its toast, which fired when a settings file gained deny rules, ask rules or `PreToolUse` hooks, or an instruction file gained never-style lines. `/nudge line add rules <text>` is refused like any unknown kind.
+
 ## [0.6.0]
 
 ### Added

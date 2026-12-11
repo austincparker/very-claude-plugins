@@ -50,7 +50,6 @@ test('every kind has starter lines, each clean and within the limits', () => {
   for (const kind of KINDS) {
     const lines = STARTER[kind as keyof typeof STARTER] ?? []
     if (kind === 'any') expect(lines.length).toBeGreaterThan(0)
-    else if (kind === 'rules') expect(lines).toEqual(['Quit being such a bitch: {text}'])
     else expect(lines.length).toBeGreaterThanOrEqual(3)
     for (const l of lines) {
       expect(l.length).toBeLessThanOrEqual(200)
@@ -65,7 +64,7 @@ test('parseLine takes a kind and text, strips control characters, and refuses th
   expect(parseLine('ANY  hello\u001b[31m there')).toEqual({ kind: 'any', text: 'hello [31m there' })
   expect(typeof parseLine('nope some text')).toBe('string')
   for (const k of ['sit', 'bed', 'wake']) expect(parseLine(`${k} text`)).toBe('Sit, bed and wake lines are not kept: those show only in the status line.')
-  expect(KINDS).toEqual(['break', 'reminder', 'ci', 'review', 'landed', 'rules', 'any'])
+  expect(KINDS).toEqual(['break', 'reminder', 'ci', 'review', 'landed', 'any'])
   expect(typeof parseLine('ci')).toBe('string')
   expect(typeof parseLine('ci   ')).toBe('string')
   expect(typeof parseLine(`ci ${'x'.repeat(201)}`)).toBe('string')
