@@ -80,7 +80,7 @@ Add your own lines with `/nudge line add <kind> <text>`, see them with `/nudge l
 | --- | --- | --- |
 | `break` | the break toast when an agent launches | `{minutes} minutes in your chair. Stand up.` |
 | `reminder` | your own `/nudge in`, `at` and `every` reminders | `Remember this? {text}` |
-| `ci` | hosted CI nudges | `Pipeline says no: {text}` |
+| `ci` | hosted CI nudges | `Pipeline shit the bed: {text}` |
 | `review` | hosted review requests and reviews | `Somebody wants your opinion: {text}` |
 | `landed` | hosted pull request landed nudges | `Merged: {text}` |
 | `any` | any kind with no line of its own | `Heads up: {text}` |

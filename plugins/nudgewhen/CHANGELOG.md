@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.2]
+
+### Changed
+
+- The `ci` starters open with "Pipeline shit the bed: {text}".
+
 ## [0.7.1]
 
 ### Changed
