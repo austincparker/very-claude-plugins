@@ -15,7 +15,7 @@ export const STARTER: Record<Kind, readonly string[]> = {
   ci: ['CI shit the bed: {text}', 'Well, fuck. {text}', 'Pipeline says no, and it says it with contempt: {text}'],
   review: ['Somebody wants your damn opinion: {text}', 'Review time, you judgmental bastard: {text}', "Code is waiting for you to be a pedant about it: {text}"],
   landed: ['It landed. Holy shit, it actually landed: {text}', 'Merged. Fuck yeah: {text}', 'Shipped, you beautiful bastard: {text}'],
-  any: ['Hey, you, heads up: {text}', 'Not to be a dick, but: {text}', 'Pay attention, dammit: {text}'],
+  any: ['Not to be a dick, but: {text}', 'Heads up: {text}'],
 }
 
 export type Tone = 'plain' | 'vulgar'
@@ -75,20 +75,21 @@ export function d20(u: number): number {
   return Math.min(20, Math.max(1, Math.floor(u * 20) + 1))
 }
 
-/** The insult a d20 face earns: both on a 1, "asshole" on a 2, "fat lard" on a 3, none on 4 to 20. */
-export function insultFor(face: number): string | null {
-  if (face === 1) return 'fat lard asshole'
-  if (face === 2) return 'asshole'
-  if (face === 3) return 'fat lard'
-  return null
+/** What a d20 face earns: "Hey asshole, " in front on a 2, ", you fat lard." at the end on a 3, both on a 1, nothing on 4 to 20. */
+export function insultFor(face: number): { asshole: boolean; lard: boolean } {
+  return { asshole: face === 1 || face === 2, lard: face === 1 || face === 3 }
 }
 
-/** `line` ending in ", you <insult>." (", you <insult>?" when it is a question) in place of its own ending; unchanged when `insult` is null. */
-export function insulted(line: string, insult: string | null): string {
-  if (insult === null) return line
-  const body = line.trimEnd()
-  const isQuestion = /\?[!?]*$/.test(body)
-  return `${body.replace(/[.!?\s]+$/, '')}, you ${insult}${isQuestion ? '?' : '.'}`
+/** `line` with "Hey asshole, " in front when `asshole`, and ending in ", you fat lard." (", you fat lard?" when it is a question) in place of its own ending when `lard`. */
+export function insulted(line: string, { asshole, lard }: { asshole: boolean; lard: boolean }): string {
+  let out = line
+  if (lard) {
+    const body = out.trimEnd()
+    const isQuestion = /\?[!?]*$/.test(body)
+    out = `${body.replace(/[.!?\s]+$/, '')}, you fat lard${isQuestion ? '?' : '.'}`
+  }
+  if (asshole) out = `Hey asshole, ${out.charAt(0).toLowerCase()}${out.slice(1)}`
+  return out
 }
 
 const choose = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)] as T

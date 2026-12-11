@@ -276,46 +276,58 @@ test('lines never leave the machine', async ($, on) => {
   expect(shown.calls.join('')).not.toMatch(/secret-banter-xyz/)
 })
 
-const ENDINGS: [string, string, string | null, string][] = [
-  ['ends in a period', 'Merged. Fuck yeah: fix login.', 'fat lard', 'Merged. Fuck yeah: fix login, you fat lard.'],
-  ['ends in an exclamation mark', 'Ship it!', 'fat lard', 'Ship it, you fat lard.'],
-  ['ends in a question mark', 'Seriously?', 'fat lard', 'Seriously, you fat lard?'],
-  ['ends in ?!', 'Seriously?!', 'asshole', 'Seriously, you asshole?'],
-  ['ends in !?', 'Seriously!?', 'asshole', 'Seriously, you asshole?'],
-  ['has no punctuation', 'Move', 'asshole', 'Move, you asshole.'],
-  ['has trailing spaces', 'Move.  ', 'fat lard asshole', 'Move, you fat lard asshole.'],
-  ['has a question and trailing spaces', 'Move?  ', 'fat lard', 'Move, you fat lard?'],
-  ['earns no insult', 'Move.', null, 'Move.'],
+type Earned = { asshole: boolean; lard: boolean }
+const NONE: Earned = { asshole: false, lard: false }
+const LARD: Earned = { asshole: false, lard: true }
+const ASS: Earned = { asshole: true, lard: false }
+const BOTH: Earned = { asshole: true, lard: true }
+
+const ENDINGS: [string, string, Earned, string][] = [
+  ['ends in a period', 'Merged. Fuck yeah: fix login.', LARD, 'Merged. Fuck yeah: fix login, you fat lard.'],
+  ['ends in an exclamation mark', 'Ship it!', LARD, 'Ship it, you fat lard.'],
+  ['ends in a question mark', 'Seriously?', LARD, 'Seriously, you fat lard?'],
+  ['ends in ?!', 'Seriously?!', LARD, 'Seriously, you fat lard?'],
+  ['ends in !?', 'Seriously!?', LARD, 'Seriously, you fat lard?'],
+  ['has no punctuation', 'Move', LARD, 'Move, you fat lard.'],
+  ['has trailing spaces', 'Move.  ', LARD, 'Move, you fat lard.'],
+  ['has a question and trailing spaces', 'Move?  ', LARD, 'Move, you fat lard?'],
+  ['gets the opener', 'Merged. Fuck yeah: fix login.', ASS, 'Hey asshole, merged. Fuck yeah: fix login.'],
+  ['gets both', 'Move.', BOTH, 'Hey asshole, move, you fat lard.'],
+  ['earns nothing', 'Move.', NONE, 'Move.'],
 ]
-for (const [name, line, insult, want] of ENDINGS) {
+for (const [name, line, earned, want] of ENDINGS) {
   test(`insulted: a line that ${name}`, () => {
-    expect(insulted(line, insult)).toBe(want)
+    expect(insulted(line, earned)).toBe(want)
   })
 }
 
-const ROLLS: [number, number, string | null][] = [
-  [0, 1, 'fat lard asshole'],
-  [0.049, 1, 'fat lard asshole'],
-  [0.05, 2, 'asshole'],
-  [0.1, 3, 'fat lard'],
-  [0.15, 4, null],
-  [0.5, 11, null],
-  [0.9999, 20, null],
+const ROLLS: [number, number, Earned][] = [
+  [0, 1, BOTH],
+  [0.049, 1, BOTH],
+  [0.05, 2, ASS],
+  [0.1, 3, LARD],
+  [0.15, 4, NONE],
+  [0.5, 11, NONE],
+  [0.9999, 20, NONE],
 ]
-for (const [u, face, insult] of ROLLS) {
-  test(`d20: a draw of ${u} rolls ${face} and earns ${insult ?? 'no insult'}`, () => {
+for (const [u, face, earned] of ROLLS) {
+  test(`d20: a draw of ${u} rolls ${face}`, () => {
     expect(d20(u)).toBe(face)
-    expect(insultFor(face)).toBe(insult)
+    expect(insultFor(face)).toEqual(earned)
   })
 }
 
 test('only faces 1, 2 and 3 of the d20 earn an insult, and only a 1 earns both', () => {
   const earned = Array.from({ length: 20 }, (_, i) => insultFor(i + 1))
-  expect(earned.filter(x => x !== null).length).toBe(3)
-  expect(earned.filter(x => x?.includes('asshole') && x.includes('fat lard'))).toEqual(['fat lard asshole'])
+  expect(earned.filter(e => e.asshole || e.lard).length).toBe(3)
+  expect(earned.filter(e => e.asshole && e.lard).length).toBe(1)
 })
 
-for (const [u, want] of [[0, 'move, you lump: tea, you fat lard asshole.'], [0.05, 'move, you lump: tea, you asshole.']] as const) {
+test('no starter line says asshole or pay attention outright', () => {
+  for (const kind of KINDS) for (const l of STARTER[kind]) expect(/asshole|pay attention/i.test(l)).toBe(false)
+})
+
+for (const [u, want] of [[0, 'Hey asshole, move, you lump: tea, you fat lard.'], [0.05, 'Hey asshole, move, you lump: tea.']] as const) {
   test(`vulgar tone on a draw of ${u} shows ${want}`, { options: { tone: 'vulgar' } }, async ($, on) => {
     const now = localAt(12)
     diceValue = u

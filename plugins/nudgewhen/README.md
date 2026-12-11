@@ -87,7 +87,7 @@ Add your own lines with `/nudge line add <kind> <text>`, see them with `/nudge l
 
 `{minutes}` is how long you have been sitting (in `break` lines) and `{text}` is the nudge's own text. A line with no `{text}` gets the nudge text added after ` - `. Sit, bed and wake lines are not kept: those show only in the status line.
 
-Under `vulgar`, each line rolls a d20. A 3 ends it in ", you fat lard.", a 2 in ", you asshole." and a natural 1 in ", you fat lard asshole." (each with "?" in place of the period when the line asks a question). A 4 or higher leaves it alone, so about one line in seven gets an insult and one in twenty gets both.
+Under `vulgar`, each line rolls a d20. A 2 opens it with "Hey asshole,", a 3 ends it in ", you fat lard." (", you fat lard?" when it asks a question), and a natural 1 does both. A 4 or higher leaves it alone, so about one line in seven gets an insult and one in twenty gets both.
 
 The status entry, `/nudge list` and the setup hints stay plain whatever the tone. Your lines stay on your machine and are never sent to the hosted server.
 
