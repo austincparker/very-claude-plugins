@@ -15,7 +15,7 @@ export const STARTER: Record<Kind, readonly string[]> = {
   ci: ['CI shit the bed: {text}', 'Well, fuck. {text}', 'Pipeline says no, and it says it with contempt: {text}'],
   review: ['Somebody wants your damn opinion: {text}', 'Review time, you judgmental bastard: {text}', "Code is waiting for you to be a pedant about it: {text}"],
   landed: ['It landed. Holy shit, it actually landed: {text}', 'Merged. Fuck yeah: {text}', 'Shipped, you beautiful bastard: {text}'],
-  any: ['Not to be a dick, but: {text}', 'Heads up: {text}'],
+  any: ['Heads up: {text}'],
 }
 
 export type Tone = 'plain' | 'vulgar'

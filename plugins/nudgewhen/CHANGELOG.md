@@ -5,7 +5,7 @@
 ### Changed
 
 - Under the vulgar tone, each line rolls a d20 in place of the one-in-four fat-lard draw: a 2 opens it with "Hey asshole,", a 3 adds ", you fat lard." and a natural 1 does both. A 4 or higher adds nothing.
-- The `any` starter lines "Hey, asshole, heads up" and "Pay attention, dammit" are gone; "asshole" comes only from the roll.
+- The `any` starter lines "Hey, asshole, heads up", "Pay attention, dammit" and "Not to be a dick, but" are gone; the `any` starter is "Heads up", and "asshole" comes only from the roll.
 
 ## [0.6.1]
 

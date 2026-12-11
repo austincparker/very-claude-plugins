@@ -323,8 +323,8 @@ test('only faces 1, 2 and 3 of the d20 earn an insult, and only a 1 earns both',
   expect(earned.filter(e => e.asshole && e.lard).length).toBe(1)
 })
 
-test('no starter line says asshole or pay attention outright', () => {
-  for (const kind of KINDS) for (const l of STARTER[kind]) expect(/asshole|pay attention/i.test(l)).toBe(false)
+test('no starter line says asshole, pay attention or not to be a dick outright', () => {
+  for (const kind of KINDS) for (const l of STARTER[kind]) expect(/asshole|pay attention|not to be a dick/i.test(l)).toBe(false)
 })
 
 for (const [u, want] of [[0, 'Hey asshole, move, you lump: tea, you fat lard.'], [0.05, 'Hey asshole, move, you lump: tea.']] as const) {

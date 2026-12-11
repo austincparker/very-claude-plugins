@@ -83,7 +83,7 @@ Add your own lines with `/nudge line add <kind> <text>`, see them with `/nudge l
 | `ci` | hosted CI nudges | `Pipeline shit the bed: {text}` |
 | `review` | hosted review requests and reviews | `Somebody wants your damn opinion: {text}` |
 | `landed` | hosted pull request landed nudges | `Merged. Fuck yeah: {text}` |
-| `any` | any kind with no line of its own | `Not to be a dick, but: {text}` |
+| `any` | any kind with no line of its own | `Heads up: {text}` |
 
 `{minutes}` is how long you have been sitting (in `break` lines) and `{text}` is the nudge's own text. A line with no `{text}` gets the nudge text added after ` - `. Sit, bed and wake lines are not kept: those show only in the status line.
 
