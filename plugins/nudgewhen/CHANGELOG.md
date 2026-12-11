@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0]
+
+### Changed
+
+- Under the vulgar tone, each line rolls a d20 in place of the one-in-four fat-lard draw: a 3 adds ", you fat lard.", a 2 adds ", you asshole." and a natural 1 adds both. A 4 or higher adds nothing.
+- The `any` starter line that called you an asshole outright is gone; "asshole" comes only from the roll.
+
 ## [0.6.1]
 
 ### Removed

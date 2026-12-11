@@ -2,11 +2,11 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { KINDS, STARTER, fill, larded, kindForSource, render, parseLine, pickLine, readLines, readTone } from '../hooks/lines'
+import { KINDS, STARTER, d20, fill, insultFor, insulted, kindForSource, render, parseLine, pickLine, readLines, readTone } from '../hooks/lines'
 import type { Line } from '../hooks/lines'
 import { MINUTE } from '../hooks/schedule'
 
-// NUDGEWHEN_DICE fixes every draw; 0.5 loses the one-in-four fat-lard draw, so line texts stay exact.
+// NUDGEWHEN_DICE fixes every draw; 0.5 rolls an 11 on the d20, which earns no insult, so line texts stay exact.
 let diceValue = 0.5
 
 const SERVER = 'plugin:nudgewhen:nudgewhen'
@@ -276,20 +276,57 @@ test('lines never leave the machine', async ($, on) => {
   expect(shown.calls.join('')).not.toMatch(/secret-banter-xyz/)
 })
 
-const LARD: [string, string, boolean, string][] = [
-  ['ends in a period', 'Merged. Fuck yeah: fix login.', true, 'Merged. Fuck yeah: fix login, you fat lard.'],
-  ['ends in an exclamation mark', 'Ship it!', true, 'Ship it, you fat lard.'],
-  ['ends in a question mark', 'Seriously?', true, 'Seriously, you fat lard?'],
-  ['ends in ?!', 'Seriously?!', true, 'Seriously, you fat lard?'],
-  ['ends in !?', 'Seriously!?', true, 'Seriously, you fat lard?'],
-  ['has no punctuation', 'Move', true, 'Move, you fat lard.'],
-  ['has trailing spaces', 'Move.  ', true, 'Move, you fat lard.'],
-  ['has a question and trailing spaces', 'Move?  ', true, 'Move, you fat lard?'],
-  ['loses the roll', 'Move.', false, 'Move.'],
+const ENDINGS: [string, string, string | null, string][] = [
+  ['ends in a period', 'Merged. Fuck yeah: fix login.', 'fat lard', 'Merged. Fuck yeah: fix login, you fat lard.'],
+  ['ends in an exclamation mark', 'Ship it!', 'fat lard', 'Ship it, you fat lard.'],
+  ['ends in a question mark', 'Seriously?', 'fat lard', 'Seriously, you fat lard?'],
+  ['ends in ?!', 'Seriously?!', 'asshole', 'Seriously, you asshole?'],
+  ['ends in !?', 'Seriously!?', 'asshole', 'Seriously, you asshole?'],
+  ['has no punctuation', 'Move', 'asshole', 'Move, you asshole.'],
+  ['has trailing spaces', 'Move.  ', 'fat lard asshole', 'Move, you fat lard asshole.'],
+  ['has a question and trailing spaces', 'Move?  ', 'fat lard', 'Move, you fat lard?'],
+  ['earns no insult', 'Move.', null, 'Move.'],
 ]
-for (const [name, line, roll, want] of LARD) {
-  test(`larded: a line that ${name}`, () => {
-    expect(larded(line, roll)).toBe(want)
+for (const [name, line, insult, want] of ENDINGS) {
+  test(`insulted: a line that ${name}`, () => {
+    expect(insulted(line, insult)).toBe(want)
+  })
+}
+
+const ROLLS: [number, number, string | null][] = [
+  [0, 1, 'fat lard asshole'],
+  [0.049, 1, 'fat lard asshole'],
+  [0.05, 2, 'asshole'],
+  [0.1, 3, 'fat lard'],
+  [0.15, 4, null],
+  [0.5, 11, null],
+  [0.9999, 20, null],
+]
+for (const [u, face, insult] of ROLLS) {
+  test(`d20: a draw of ${u} rolls ${face} and earns ${insult ?? 'no insult'}`, () => {
+    expect(d20(u)).toBe(face)
+    expect(insultFor(face)).toBe(insult)
+  })
+}
+
+test('only faces 1, 2 and 3 of the d20 earn an insult, and only a 1 earns both', () => {
+  const earned = Array.from({ length: 20 }, (_, i) => insultFor(i + 1))
+  expect(earned.filter(x => x !== null).length).toBe(3)
+  expect(earned.filter(x => x?.includes('asshole') && x.includes('fat lard'))).toEqual(['fat lard asshole'])
+})
+
+for (const [u, want] of [[0, 'move, you lump: tea, you fat lard asshole.'], [0.05, 'move, you lump: tea, you asshole.']] as const) {
+  test(`vulgar tone on a draw of ${u} shows ${want}`, { options: { tone: 'vulgar' } }, async ($, on) => {
+    const now = localAt(12)
+    diceValue = u
+    try {
+      const { clock, shown } = world(on, now, { lines: [{ kind: 'reminder', text: 'move, you lump: {text}.' }], nudges: [{ id: 1, text: 'tea', due: now - 1000 }] })
+      await start($)
+      await clock.settle()
+      expect(shown.toasts).toEqual([want])
+    } finally {
+      diceValue = 0.5
+    }
   })
 }
 

@@ -32,7 +32,7 @@ import {
   parsePrefs,
   prefsLines,
 } from './hosted'
-import { KINDS as LINE_KINDS, LINES_MAX, kindForSource, larded, render, parseLine, pickLine, readLines, readTone } from './lines'
+import { KINDS as LINE_KINDS, LINES_MAX, kindForSource, d20, insultFor, insulted, render, parseLine, pickLine, readLines, readTone } from './lines'
 import type { Kind, Line, Tone } from './lines'
 import { SESSION_ID, carried, register as registerStatusLine, segmentFile, stateDir } from './statusline'
 import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleArgv, ttyPath } from './titles'
@@ -263,7 +263,7 @@ async function takeDue($: EngineInterface, now: number): Promise<Nudge[]> {
   return due
 }
 
-/** A number in [0, 1) for a one-in-N chance. Tests set NUDGEWHEN_DICE to fix it; any other value uses Math.random. */
+/** A number in [0, 1) for a dice roll. Tests set NUDGEWHEN_DICE to fix it; any other value uses Math.random. */
 async function draw($: EngineInterface): Promise<number> {
   const fixed = Number(await Promise.resolve($.env.get('NUDGEWHEN_DICE')).catch(() => undefined))
   return Number.isFinite(fixed) && fixed >= 0 && fixed < 1 ? fixed : Math.random()
@@ -278,7 +278,7 @@ async function say($: EngineInterface, kind: Kind, vars: { minutes?: number; tex
   } catch {
     return null
   }
-  return larded(render(pickLine(lines, kind, vars), vars), (await draw($)) < 1 / 4)
+  return insulted(render(pickLine(lines, kind, vars), vars), insultFor(d20(await draw($))))
 }
 
 /** Puts nudges taken for showing but never shown back in the store, so the next tick shows them. */
