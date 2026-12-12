@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run format --check, lint, test, then build; stop at the first failure.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+scripts/format --check
+scripts/lint
+scripts/test
+scripts/build
+echo "verify: ok"

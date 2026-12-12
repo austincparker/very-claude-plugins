@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Format files. No formatter is configured in this repo.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+  ""|--check) ;;
+  *) echo "format: unknown option $1 (use --check)" >&2; exit 2 ;;
+esac
+echo "format: no formatter configured in this repo"

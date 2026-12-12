@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Install the Claude Code CLI pinned in .github/nudgewhen-ci (the version CI uses) into a cache directory outside the repo.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+command -v npm >/dev/null 2>&1 || { echo "setup: npm not found (install Node.js)" >&2; exit 2; }
+
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/very-claude-plugins/claude-cli"
+mkdir -p "$dir"
+if [ -x "$dir/node_modules/.bin/claude" ] && cmp -s .github/nudgewhen-ci/package-lock.json "$dir/package-lock.json"; then
+  echo "setup: ok (pinned claude CLI already installed)"; exit 0
+fi
+cp .github/nudgewhen-ci/package.json .github/nudgewhen-ci/package-lock.json "$dir/"
+npm ci --prefix "$dir" --silent --no-audit --no-fund
+echo "setup: ok (claude $("$dir/node_modules/.bin/claude" --version | cut -d' ' -f1) in $dir)"

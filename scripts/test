@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run each plugin's unit tests (`claude plugin test`) and its shell harnesses (tests/*.sh), as CI does.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# The pinned claude CLI from scripts/setup, with CI's environment.
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/very-claude-plugins/claude-cli"
+[ -x "$dir/node_modules/.bin/claude" ] || { echo "test: pinned claude CLI not installed (run scripts/setup)" >&2; exit 2; }
+export PATH="$dir/node_modules/.bin:$PATH"
+export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+command -v python3 >/dev/null 2>&1 || { echo "test: python3 not found (the stop-hook harness needs it)" >&2; exit 2; }
+
+failed=0
+for p in plugins/*/; do
+  p=${p%/}
+  # Print only failures (with their error line) and the summary.
+  if out=$(claude plugin test "$p" 2>&1); then rc=0; else rc=$?; fi
+  printf '%s\n' "$out" | grep -A1 '^(fail)' || true
+  printf '%s\n' "$out" | grep -E '^ *[0-9]+ (pass|fail)$|^Ran ' || true
+  [ "$rc" -eq 0 ] || { echo "test: claude plugin test $p failed"; failed=1; }
+  for t in "$p"/tests/*.sh; do
+    [ -e "$t" ] || continue
+    if ! out=$(sh "$t" 2>&1); then
+      printf '%s\n' "$out" | grep -v '^ok ' || true
+      echo "test: $t failed"; failed=1
+    fi
+  done
+done
+[ "$failed" -eq 0 ] || exit 1
+echo "test: ok"

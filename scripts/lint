@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Validate every plugin with `claude plugin validate --strict`, as CI does.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# The pinned claude CLI from scripts/setup, with CI's environment.
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/very-claude-plugins/claude-cli"
+[ -x "$dir/node_modules/.bin/claude" ] || { echo "lint: pinned claude CLI not installed (run scripts/setup)" >&2; exit 2; }
+export PATH="$dir/node_modules/.bin:$PATH"
+export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+
+failed=0
+for p in plugins/*/; do
+  p=${p%/}
+  if ! out=$(claude plugin validate --strict "$p" 2>&1); then
+    printf '%s\n' "$out"
+    echo "lint: $p failed validation"
+    failed=1
+  fi
+done
+[ "$failed" -eq 0 ] || exit 1
+echo "lint: ok (claude plugin validate --strict)"

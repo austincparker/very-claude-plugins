@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Build step. Plugins ship TypeScript that Claude Code loads directly, so there is nothing to build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+echo "build: nothing to build in this repo"
