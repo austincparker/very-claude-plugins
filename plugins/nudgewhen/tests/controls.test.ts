@@ -286,7 +286,7 @@ test('quiet hours hold toasts and notifications, the status still shows, and a h
   await clock.advance(30 * MINUTE)
   expect(shown.toasts).toEqual([])
   expect(shown.notified).toEqual([])
-  expect(shown.status).toMatch(/^sat 7\dm/)
+  expect(shown.status).toMatch(/^sat 1h (1\d)m/)
   await clock.advance(32 * MINUTE)
   expect(shown.toasts.filter(t => /tea/.test(t)).length).toBe(1)
   expect(shown.toasts.filter(t => /water/.test(t)).length).toBe(1)

@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { MINUTE } from '../hooks/schedule'
-import { DEFAULT_SEGMENTS, FREE, PAID, bedText, contextText, costText, limitsText, parseSegments, paidText, setHosted } from '../hooks/status'
+import { DEFAULT_SEGMENTS, FREE, PAID, bedText, contextText, costText, limitsText, parseSegments, paidText, setHosted, sitText } from '../hooks/status'
 
 function localAt(hour: number, minute = 0): number {
   return new Date(2026, 10, 10, hour, minute, 0, 0).getTime()
@@ -108,6 +108,20 @@ test('formatters: context percent, the limit closest to its cap, cost in dollars
   expect(costText(undefined)).toBe('')
 })
 
+test('sit: minutes under an hour, hours and minutes past it, louder at twice the limit', () => {
+  const table: [number | null, number, string][] = [
+    [null, 30, ''],
+    [29, 30, ''],
+    [42, 30, 'sat 42m'],
+    [59, 30, 'sat 59m'],
+    [60, 45, 'sat 1h'],
+    [95, 60, 'sat 1h 35m'],
+    [60, 20, 'sat 1h · stand up'],
+    [125, 30, 'sat 2h 5m · stand up'],
+  ]
+  for (const [sat, limit, want] of table) expect(sitText(sat, limit)).toBe(want)
+})
+
 test('bed: a countdown in the last two hours, the wrap-up text past bedtime, nothing otherwise', () => {
   const bed = 23 * 60
   const wake = 5 * 60
@@ -140,7 +154,7 @@ test('the default segments still read the sit and the bedtime', async ($, on) =>
   const now = localAt(23, 30)
   const { clock, shown } = world(on, now, { sit: { sitStart: now - 65 * MINUTE, awayStart: null, updated: now } })
   await start($, clock)
-  expect(shown.status).toBe('sat 65m · stand up  ·  past 11pm · time to wrap up')
+  expect(shown.status).toBe('sat 1h 5m · stand up  ·  past 11pm · time to wrap up')
 })
 
 test('the branch comes from git and is looked up once a minute', { options: { status_segments: 'branch' } }, async ($, on) => {

@@ -98,7 +98,8 @@ export function bedText(now: number, bedMin: number, wakeMin: number): string {
 /** How long you have sat, once it passes the limit; louder at twice the limit. */
 export function sitText(sat: number | null, sitMin: number): string {
   if (sat === null || sat < sitMin) return ''
-  return sat >= 2 * sitMin ? `sat ${sat}m · stand up` : `sat ${sat}m`
+  const text = `sat ${span(sat * MINUTE)}`
+  return sat >= 2 * sitMin ? `${text} · stand up` : text
 }
 
 /** The time left before the break nudge. */
