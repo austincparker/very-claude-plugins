@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.3]
+
+### Changed
+
+- The status line's `sit` segment and `/nudge list` show sitting time in hours and minutes once it passes an hour: `sat 1h 35m`, `Sitting: 1h 35m since your last break.` Under an hour it stays in minutes.
+
 ## [0.7.2]
 
 ### Changed

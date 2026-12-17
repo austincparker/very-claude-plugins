@@ -146,7 +146,7 @@ test('the status line counts the sit and nudges at bedtime', async ($, on) => {
   const { clock, shown } = world(on, now, { sit })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  expect(shown.status).toBe('sat 65m · stand up  ·  past 11pm · time to wrap up')
+  expect(shown.status).toBe('sat 1h 5m · stand up  ·  past 11pm · time to wrap up')
 })
 
 test('a long idle is a break: the sit count clears', async ($, on) => {

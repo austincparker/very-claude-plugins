@@ -142,7 +142,7 @@ Your nudges, sitting log, tone lines, titles, work hours, work days, bedtime and
 
 | Segment | Shows | Comes from |
 | --- | --- | --- |
-| `sit` | `sat 42m`, then `stand up` at twice your limit, once you pass the limit | the sitting reading |
+| `sit` | `sat 42m`, or `sat 1h 35m` past an hour, then `stand up` at twice your limit, once you pass the limit | the sitting reading |
 | `break` | `break in 12m`, the time left before the break nudge | the sitting reading |
 | `next` | `next 17:30 <text>`, your soonest nudge | your nudges |
 | `bed` | `bed in 1h 30m` in the last two hours, then `past 11pm · time to wrap up` | the bedtime and wake-up settings |
