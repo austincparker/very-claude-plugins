@@ -676,7 +676,7 @@ async function list($: EngineInterface, now: number): Promise<string> {
     ? ['Nudges:', ...nudges.map(n => `  #${n.id}  ${describe(n, now)}  ${n.text}`)]
     : ['No nudges set. Try: /nudge in 20m stretch']
   const sat = satMinutes(readSit(await $.store.get('sit')), now)
-  lines.push(sat === null ? 'Sitting: no reading yet.' : `Sitting: ${span(sat * MINUTE)} since your last break.`)
+  lines.push(sat === null ? 'Sitting: no reading yet.' : `Sitting: ${sat < 60 ? `${sat}m` : span(sat * MINUTE)} since your last break.`)
   const hold = readHold(await $.store.get('hold'))
   if (isHeld(hold, now)) lines.push(hold?.until == null ? 'Paused until /nudge resume.' : `Held until ${clock(hold.until)}${dayHint(hold.until, now)}.`)
   return lines.join('\n')
