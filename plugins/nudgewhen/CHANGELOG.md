@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.4]
+
+### Fixed
+
+- The status row is held to 2,000 characters, the most the terminal draws, so its tail is no longer lost. Segments stay whole; fired nudges are cut with an ellipsis to the room left, and nudges with no room show as `+N more`. The same bound applies to the nudge row the status line launcher draws.
+
+### Changed
+
+- `/nudge list` shows the full text of the nudges that fired in the last ten minutes under `Fired:`.
+
 ## [0.7.3]
 
 ### Changed

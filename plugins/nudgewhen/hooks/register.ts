@@ -51,7 +51,6 @@ import {
   costText,
   isLauncherName,
   isPaid,
-  joinSegments,
   limitsText,
   nextText,
   paidText,
@@ -60,7 +59,7 @@ import {
   sitText,
   unknownSegments,
 } from './status'
-import { LAUNCHER, SEPARATOR } from './status'
+import { LAUNCHER, fitStatus } from './status'
 import type { Free, Launcher, Paid } from './status'
 import { SAMPLE_MS, isSampler, localStamp, num, readLog, readSit, report, satMinutes, step } from './sitting'
 
@@ -625,17 +624,19 @@ async function redraw($: EngineInterface) {
   const { cfg } = state
   const now = await $.clock.now()
   const shown = await shownFired($, now)
-  const parts = shown.map(f => `nudge: ${f.text}`)
   const sat = satMinutes(readSit(await $.store.get('sit')), now)
   const isWork = isWorkTime(cfg.controls, now)
   const seg = { sat: isWork ? sat : null, usage: undefined as SessionUsage | null | undefined }
   const names = parseSegments(cfg.segments)
-  const rows: [string, string][] = shown.length > 0 ? [['nudge', parts.join(SEPARATOR)]] : []
+  const rows: [string, string][] = []
+  const parts: string[] = []
   for (const name of names) {
     const text = await segment($, name, now, seg)
     parts.push(text)
     rows.push([name, text])
   }
+  const fit = fitStatus(shown.map(f => f.text), parts)
+  if (shown.length > 0) rows.unshift(['nudge', fit.nudgeRow])
   if ((await hasLauncher($)) && (await onTerminal($))) {
     // The launcher draws the row: leave ui.status empty so the text shows once.
     if (state.lastStatus !== undefined) {
@@ -645,7 +646,7 @@ async function redraw($: EngineInterface) {
     await writeSegments($, now, (shown.length > 0 ? ['nudge', ...names] : names).join(','), rows)
     return
   }
-  const text = joinSegments(parts) || undefined
+  const text = fit.text || undefined
   if (text !== state.lastStatus) {
     state.lastStatus = text
     $.ui.status(text)
@@ -675,6 +676,8 @@ async function list($: EngineInterface, now: number): Promise<string> {
   const lines = nudges.length
     ? ['Nudges:', ...nudges.map(n => `  #${n.id}  ${describe(n, now)}  ${n.text}`)]
     : ['No nudges set. Try: /nudge in 20m stretch']
+  const fired = await shownFired($, now)
+  if (fired.length > 0) lines.push('Fired:', ...fired.map(f => `  ${f.text}`))
   const sat = satMinutes(readSit(await $.store.get('sit')), now)
   lines.push(sat === null ? 'Sitting: no reading yet.' : `Sitting: ${sat < 60 ? `${sat}m` : span(sat * MINUTE)} since your last break.`)
   const hold = readHold(await $.store.get('hold'))

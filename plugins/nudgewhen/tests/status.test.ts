@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { MINUTE } from '../hooks/schedule'
-import { DEFAULT_SEGMENTS, FREE, PAID, bedText, contextText, costText, limitsText, parseSegments, paidText, setHosted, sitText } from '../hooks/status'
+import { DEFAULT_SEGMENTS, FREE, PAID, bedText, contextText, costText, limitsText, parseSegments, paidText, setHosted, sitText, STATUS_MAX, fitStatus, SEPARATOR } from '../hooks/status'
 
 function localAt(hour: number, minute = 0): number {
   return new Date(2026, 10, 10, hour, minute, 0, 0).getTime()
@@ -229,4 +229,38 @@ test('/nudge status <list> validates, then writes through config.set', async ($,
   expect(bad).toMatch(/Unknown: foo, bar/)
   expect(bad).toContain('limits')
   expect(shown.config).toEqual([])
+})
+
+const seg = (n: number) => 's'.repeat(n)
+
+test('fitStatus: the row never passes STATUS_MAX, segments stay whole, nudges are cut or counted', () => {
+  expect(STATUS_MAX).toBe(2000)
+  // A 2131-character row: one 2100-character nudge and a short segment.
+  const cases: { name: string; nudges: string[]; segments: string[]; whole?: boolean; tail?: RegExp; more?: string }[] = [
+    { name: 'segments alone fit', nudges: [], segments: ['sat 5m', 'stand up'], whole: true },
+    { name: 'a nudge that fits is kept whole', nudges: ['stretch'], segments: ['sat 5m'], whole: true },
+    { name: '2131 characters in all', nudges: ['n'.repeat(2131 - SEPARATOR.length - 'nudge: '.length - 6)], segments: ['sat 5m'], tail: /…/ },
+    { name: 'many nudges', nudges: Array.from({ length: 30 }, (_, i) => `${i} ${'w'.repeat(190)}`), segments: ['sat 5m', 'ctx 42%'], tail: /\+\d+ more$/ },
+    { name: 'long segments leave little room', nudges: ['a'.repeat(200), 'b'.repeat(200)], segments: [seg(1900)], tail: /\+\d+ more$/ },
+    { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '+3 more' },
+  ]
+  for (const c of cases) {
+    const { nudgeRow, text } = fitStatus(c.nudges, c.segments)
+    expect(text.length <= STATUS_MAX || c.name === 'no room for any nudge').toBe(true)
+    expect(nudgeRow.length <= STATUS_MAX).toBe(true)
+    for (const s of c.segments) expect(text.includes(s)).toBe(true)
+    if (c.whole) expect(text).toBe([...c.nudges.map(n => `nudge: ${n}`), ...c.segments].join(SEPARATOR))
+    if (c.tail) expect(c.tail.test(nudgeRow)).toBe(true)
+    if (c.more) expect(nudgeRow).toBe(c.more)
+    if (c.nudges.length === 0) expect(nudgeRow).toBe('')
+  }
+})
+
+test('fitStatus: the counted nudges are exactly the ones left out', () => {
+  const nudges = Array.from({ length: 30 }, (_, i) => `${String(i).padStart(2, '0')} ${'w'.repeat(190)}`)
+  const { nudgeRow } = fitStatus(nudges, ['sat 5m'])
+  const shown = nudgeRow.split(SEPARATOR)
+  const m = /^\+(\d+) more$/.exec(shown[shown.length - 1])
+  expect(m !== null).toBe(true)
+  expect(shown.length - 1 + Number(m?.[1])).toBe(30)
 })

@@ -121,6 +121,51 @@ export function breaksText(rows: readonly LogRow[], now: number): string {
   return `breaks ${rows.filter(r => r[1] === 'break' && r[0].startsWith(today)).length}`
 }
 
+/** The terminal draws only this many characters of the status text; anything past it is lost. */
+export const STATUS_MAX = 2000
+
+const NUDGE_PREFIX = 'nudge: '
+const ELLIPSIS = '…'
+
+function cut(text: string, length: number): string {
+  if (text.length <= length) return text
+  let head = text.slice(0, Math.max(0, length - ELLIPSIS.length))
+  // Never leave half a surrogate pair at the cut.
+  if (/[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1)
+  return head + ELLIPSIS
+}
+
+/**
+ * Fits the fired nudges and the segments into `max` characters. Segments are short and always stay whole; the
+ * room they leave goes to the nudges in order, each cut with an ellipsis when it does not fit, and the nudges
+ * with no room are counted as "+N more". `nudgeRow` is the nudges alone (empty with none), `text` the whole row.
+ */
+export function fitStatus(nudges: readonly string[], segments: readonly string[], max = STATUS_MAX): { nudgeRow: string; text: string } {
+  const kept = segments.filter(s => s !== '')
+  const segText = kept.join(SEPARATOR)
+  const room = max - segText.length - (segText === '' ? 0 : SEPARATOR.length)
+  const items: string[] = []
+  let used = 0
+  const minimum = NUDGE_PREFIX.length + 1 + ELLIPSIS.length
+  for (let i = 0; i < nudges.length; i++) {
+    const rest = nudges.length - i - 1
+    const reserve = rest > 0 ? SEPARATOR.length + `+${rest} more`.length : 0
+    const avail = room - used - (items.length > 0 ? SEPARATOR.length : 0) - reserve
+    if (avail < minimum && !(avail >= NUDGE_PREFIX.length + nudges[i].length)) {
+      items.push(`+${nudges.length - i} more`)
+      break
+    }
+    items.push(cut(NUDGE_PREFIX + nudges[i], avail))
+    used += items[items.length - 1].length + (items.length > 1 ? SEPARATOR.length : 0)
+    if (avail < NUDGE_PREFIX.length + nudges[i].length) {
+      if (rest > 0) items.push(`+${rest} more`)
+      break
+    }
+  }
+  const nudgeRow = items.join(SEPARATOR)
+  return { nudgeRow, text: joinSegments([nudgeRow, ...kept]) }
+}
+
 export function joinSegments(parts: readonly string[]): string {
   return parts.filter(p => p !== '').join(SEPARATOR)
 }
