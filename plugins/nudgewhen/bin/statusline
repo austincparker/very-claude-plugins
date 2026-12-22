@@ -194,13 +194,20 @@ row=$(NUDGEWHEN_JQ=$jqout awk '
       if (t == "") continue
       out = (out == "" ? "" : out "  ·  ") t
     }
-    # One row never passes 2000 characters; a longer one loses its tail to an ellipsis.
-    if (length(out) > 2000) out = substr(out, 1, 1999) "…"
     if (out != "") print out
   }
 ' <<NUDGEWHEN_FILE
 $content
 NUDGEWHEN_FILE
 )
+# One row never passes 2000 characters; a longer one loses its tail to an ellipsis.
+# Counted under a UTF-8 locale so a multibyte character is never cut in half.
+for loc in C.UTF-8 en_US.UTF-8; do
+  [ "$(printf '…' | LC_ALL=$loc wc -m | tr -d ' ')" = 1 ] || continue
+  if [ "$(printf '%s' "$row" | LC_ALL=$loc wc -m | tr -d ' ')" -gt 2000 ]; then
+    row="$(printf '%s' "$row" | LC_ALL=$loc cut -c1-1999)…"
+  fi
+  break
+done
 [ -z "$row" ] || printf '%s\n' "$row"
 exit 0
