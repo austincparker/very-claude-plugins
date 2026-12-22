@@ -201,15 +201,11 @@ $content
 NUDGEWHEN_FILE
 )
 # One row never passes 2000 characters; a longer one loses its tail to an ellipsis.
-# Counted in code points under a UTF-8 locale (C.UTF-8 or en_US.UTF-8), so a multibyte character is never
-# cut in half; a grapheme of several code points can be. Without such a locale the row prints uncut.
+# Counted and cut in code points by perl, independent of locale and of how cut handles multibyte text, so a
+# multibyte character is never cut in half; a grapheme of several code points can be. Without perl the row prints uncut.
 row=$(printf '%s' "$row" | tr '\n\r' '  ')
-for loc in C.UTF-8 en_US.UTF-8; do
-  [ "$(printf '…' | LC_ALL=$loc wc -m | tr -d ' ')" = 1 ] || continue
-  if [ "$(printf '%s' "$row" | LC_ALL=$loc wc -m | tr -d ' ')" -gt 2000 ]; then
-    row="$(printf '%s' "$row" | LC_ALL=$loc cut -c1-1999)…"
-  fi
-  break
-done
+if command -v perl >/dev/null 2>&1; then
+  row=$(printf '%s' "$row" | perl -CS -0777 -pe 'if (length($_) > 2000) { $_ = substr($_, 0, 1999) . "\x{2026}" }')
+fi
 [ -z "$row" ] || printf '%s\n' "$row"
 exit 0
