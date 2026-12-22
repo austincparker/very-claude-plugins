@@ -194,6 +194,8 @@ row=$(NUDGEWHEN_JQ=$jqout awk '
       if (t == "") continue
       out = (out == "" ? "" : out "  ·  ") t
     }
+    # One row never passes 2000 characters; a longer one loses its tail to an ellipsis.
+    if (length(out) > 2000) out = substr(out, 1, 1999) "…"
     if (out != "") print out
   }
 ' <<NUDGEWHEN_FILE

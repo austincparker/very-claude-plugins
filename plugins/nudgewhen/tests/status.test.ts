@@ -235,14 +235,16 @@ const seg = (n: number) => 's'.repeat(n)
 
 test('fitStatus: the row never passes STATUS_MAX, segments stay whole, nudges are cut or counted', () => {
   expect(STATUS_MAX).toBe(2000)
-  // A 2131-character row: one 2100-character nudge and a short segment.
+  // A 2131-character row: one long nudge and a short segment.
   const cases: { name: string; nudges: string[]; segments: string[]; whole?: boolean; tail?: RegExp; more?: string; cutEnd?: boolean }[] = [
     { name: 'segments alone fit', nudges: [], segments: ['sat 5m', 'stand up'], whole: true },
     { name: 'a nudge that fits is kept whole', nudges: ['stretch'], segments: ['sat 5m'], whole: true },
     { name: '2131 characters in all', nudges: ['n'.repeat(2131 - SEPARATOR.length - 'nudge: '.length - 6)], segments: ['sat 5m'], tail: /…/ },
     { name: 'many nudges', nudges: Array.from({ length: 30 }, (_, i) => `${i} ${'w'.repeat(190)}`), segments: ['sat 5m', 'ctx 42%'], tail: /\+\d+ more$/ },
     { name: 'long segments leave little room', nudges: ['a'.repeat(200), 'b'.repeat(200)], segments: [seg(1900)], tail: /\+\d+ more$/ },
-    { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '+3 more', cutEnd: true },
+    { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '' },
+    { name: 'a marker that does not fit is left out', nudges: ['a', 'b', 'c'], segments: [seg(1990)], more: '' },
+    { name: 'a marker that fits is kept', nudges: ['a', 'b', 'c'], segments: [seg(1980)], more: '+3 more' },
     { name: 'a 9662-character row of segments', nudges: ['stretch'], segments: [seg(9000), 'sat 5m', seg(640)], cutEnd: true },
   ]
   for (const c of cases) {
@@ -265,4 +267,13 @@ test('fitStatus: the counted nudges are exactly the ones left out', () => {
   const m = /^\+(\d+) more$/.exec(shown[shown.length - 1])
   expect(m !== null).toBe(true)
   expect(shown.length - 1 + Number(m?.[1])).toBe(30)
+})
+
+test('fitStatus: a cut never splits a grapheme and a launcher-sized max leaves room', () => {
+  const family = '👨‍👩‍👧'
+  const { nudgeRow } = fitStatus([`${family.repeat(20)}`], [], 12)
+  expect(nudgeRow.endsWith('…')).toBe(true)
+  expect(nudgeRow.length <= 12).toBe(true)
+  expect(/(?:👨‍👩‍👧)*…$/.test(nudgeRow.slice('nudge: '.length))).toBe(true)
+  expect(fitStatus(['x'], ['s'.repeat(50)], 40).text.length <= 40).toBe(true)
 })

@@ -59,7 +59,7 @@ import {
   sitText,
   unknownSegments,
 } from './status'
-import { LAUNCHER, fitStatus } from './status'
+import { LAUNCHER, LAUNCHER_ROOM, STATUS_MAX, fitStatus } from './status'
 import type { Free, Launcher, Paid } from './status'
 import { SAMPLE_MS, isSampler, localStamp, num, readLog, readSit, report, satMinutes, step } from './sitting'
 
@@ -635,9 +635,10 @@ async function redraw($: EngineInterface) {
     parts.push(text)
     rows.push([name, text])
   }
-  const fit = fitStatus(shown.map(f => f.text), parts)
+  const viaLauncher = (await hasLauncher($)) && (await onTerminal($))
+  const fit = fitStatus(shown.map(f => f.text), parts, viaLauncher ? STATUS_MAX - LAUNCHER_ROOM : STATUS_MAX)
   if (shown.length > 0) rows.unshift(['nudge', fit.nudgeRow])
-  if ((await hasLauncher($)) && (await onTerminal($))) {
+  if (viaLauncher) {
     // The launcher draws the row: leave ui.status empty so the text shows once.
     if (state.lastStatus !== undefined) {
       state.lastStatus = undefined
@@ -677,7 +678,7 @@ async function list($: EngineInterface, now: number): Promise<string> {
     ? ['Nudges:', ...nudges.map(n => `  #${n.id}  ${describe(n, now)}  ${n.text}`)]
     : ['No nudges set. Try: /nudge in 20m stretch']
   const fired = await shownFired($, now)
-  if (fired.length > 0) lines.push('Fired:', ...fired.map(f => `  ${f.text}`))
+  if (fired.length > 0) lines.push('Fired:', ...fired.map(f => `  ${f.text.replace(/\s+/g, ' ').trim()}`))
   const sat = satMinutes(readSit(await $.store.get('sit')), now)
   lines.push(sat === null ? 'Sitting: no reading yet.' : `Sitting: ${sat < 60 ? `${sat}m` : span(sat * MINUTE)} since your last break.`)
   const hold = readHold(await $.store.get('hold'))

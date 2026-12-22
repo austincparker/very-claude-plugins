@@ -321,5 +321,13 @@ touch -t 200001010000 "$state/s1.txt"
 run only -
 check 'the sweep runs under only' [ ! -e "$state/s1.txt" ]
 
+# --- a row past 2000 characters is cut with an ellipsis ---
+reset
+long=$(awk 'BEGIN { for (i = 0; i < 9000; i++) printf "c" }')
+seg s1 "$(now_ms)" 'ci,effort' "ci${TAB}${long}"
+run only -
+expect 'a 9000-character row is cut to 2000 characters' 2000 "$(printf '%s' "$out" | LC_ALL=en_US.UTF-8 wc -m | tr -d ' ')"
+check 'the cut row ends with an ellipsis' [ "${out%…}" != "$out" ]
+
 printf '# %s tests, %s failed\n' "$n" "$fails"
 [ "$fails" -eq 0 ]

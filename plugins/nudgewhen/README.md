@@ -23,7 +23,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 | `/nudge every day at 9:00 <text>` | a daily nudge |
 | `/nudge every weekday at 9:00 <text>` | a nudge on Monday to Friday |
 | `/nudge every mon,wed,fri at 9:00 <text>` | a nudge on the days you list |
-| `/nudge list` | your nudges and how long you've sat |
+| `/nudge list` | your nudges, the ones that just fired, and how long you've sat |
 | `/nudge cancel <id>` / `cancel all` | drop nudges |
 | `/nudge report` | breaks and sits, per day |
 | `/nudge forget` | clear the sitting log and fired-nudge text |
@@ -156,7 +156,7 @@ Your nudges, sitting log, tone lines, titles, work hours, work days, bedtime and
 | `ci` | the newest CI nudge | the hosted server; blank until you sign in |
 | `reviews` | the newest review nudge | the hosted server; blank until you sign in |
 
-`break` and `sit` only show inside your work hours and work days. Nudges that just fired show first, ahead of the segments. The status row is held to 2,000 characters, the most the terminal draws: segments always stay whole, a nudge that does not fit is cut with an ellipsis and nudges with no room count as "+N more"; `/nudge list` shows the full text of every nudge that fired in the last ten minutes.
+`break` and `sit` only show inside your work hours and work days. Nudges that just fired show first, ahead of the segments. Each status row is held to 2,000 characters, nudgewhen's own cap, with the status line launcher too: segments stay whole while they fit and a row still over the bound is cut with an ellipsis; a nudge that does not fit is cut with an ellipsis and nudges with no room count as "+N more"; `/nudge list` shows the full text of every nudge that fired in the last ten minutes.
 
 What a mod cannot read, so only a `statusLine` command can show it:
 
