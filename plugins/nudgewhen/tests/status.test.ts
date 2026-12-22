@@ -264,7 +264,7 @@ test('fitStatus: the counted nudges are exactly the ones left out', () => {
   const nudges = Array.from({ length: 30 }, (_, i) => `${String(i).padStart(2, '0')} ${'w'.repeat(190)}`)
   const { nudgeRow } = fitStatus(nudges, ['sat 5m'])
   const shown = nudgeRow.split(SEPARATOR)
-  const m = /^\+(\d+) more$/.exec(shown[shown.length - 1])
+  const m = /^\+(\d+) more$/.exec(shown[shown.length - 1] ?? "")
   expect(m !== null).toBe(true)
   expect(shown.length - 1 + Number(m?.[1])).toBe(30)
 })

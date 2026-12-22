@@ -198,5 +198,5 @@ test('a status row past 2000 characters is cut, and /nudge list still reads ever
   expect(shown.status).toMatch(/…/)
   expect(shown.status).toMatch(/\+\d+ more/)
   const list = await nudge($, 'list')
-  for (const t of texts) expect(list.text.includes(t)).toBe(true)
+  for (const t of texts) expect((list.text ?? "").includes(t)).toBe(true)
 })

@@ -160,18 +160,19 @@ export function fitStatus(nudges: readonly string[], segments: readonly string[]
   const minimum = NUDGE_PREFIX.length + 1 + ELLIPSIS.length
   const marker = (count: number) => `+${count} more`
   for (let i = 0; i < nudges.length; i++) {
+    const nudge = nudges[i] ?? ''
     const rest = nudges.length - i - 1
     const gap = items.length > 0 ? SEPARATOR.length : 0
     // Keep room for a marker counting every nudge still to come, one more than `rest` for the early exit.
     const reserve = rest > 0 ? SEPARATOR.length + marker(rest + 1).length : 0
     const avail = room - used - gap - reserve
-    const fits = avail >= NUDGE_PREFIX.length + nudges[i].length
+    const fits = avail >= NUDGE_PREFIX.length + nudge.length
     if (!fits && avail < minimum) {
       const text = marker(nudges.length - i)
       if (used + gap + text.length <= room) items.push(text)
       break
     }
-    const item = fits ? NUDGE_PREFIX + nudges[i] : cut(NUDGE_PREFIX + nudges[i], avail)
+    const item = fits ? NUDGE_PREFIX + nudge : cut(NUDGE_PREFIX + nudge, avail)
     items.push(item)
     used += gap + item.length
     if (!fits) {
