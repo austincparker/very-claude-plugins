@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0]
+
+### Fixed
+
+- Each status row is held to 2,000 characters, so its tail is no longer lost. Segments stay whole while they fit together, and a row of segments longer than that (one of 9,662 characters was seen) is cut with an ellipsis at 2,000; fired nudges are cut with an ellipsis to the room left, and nudges with no room show as `+N more`. The status line launcher cuts its row at 2,000 too and leaves 200 characters of the nudge row's room for the segments it fills in.
+
+### Added
+
+- `/nudge list` shows the full text of the nudges that fired in the last ten minutes under `Fired:`.
+
 ## [0.7.3]
 
 ### Changed

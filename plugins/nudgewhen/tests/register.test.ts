@@ -184,3 +184,27 @@ test('/nudge forget clears the sitting log', async ($, on) => {
   await nudge($, 'forget')
   expect((await nudge($, 'report')).text).toMatch(/^No sitting log/)
 })
+
+test('a status row past 2000 characters is cut, and /nudge list still reads every fired nudge in full', async ($, on) => {
+  const now = localAt(23, 30)
+  const sit = { sitStart: now - 65 * MINUTE, awayStart: null, updated: now }
+  const { clock, shown } = world(on, now, { sit })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const texts = Array.from({ length: 12 }, (_, i) => `${String.fromCharCode(97 + i)}${'x'.repeat(190)}`)
+  for (const t of texts) await nudge($, `in 1m ${t}`)
+  await clock.advance(90_000)
+  expect((shown.status ?? '').length <= 2000).toBe(true)
+  expect(shown.status).toMatch(/sat 1h 6m · stand up/)
+  expect(shown.status).toMatch(/…/)
+  expect(shown.status).toMatch(/\+\d+ more/)
+  const list = await nudge($, 'list')
+  for (const t of texts) expect((list.text ?? '').includes(t)).toBe(true)
+})
+
+test('/nudge list shows a fired nudge on one line', async ($, on) => {
+  const { clock } = world(on, localAt(12))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'in 1m stretch   and\tbreathe')
+  await clock.advance(90_000)
+  expect((await nudge($, 'list')).text).toContain('Fired:\n  stretch and breathe')
+})
