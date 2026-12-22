@@ -236,19 +236,21 @@ const seg = (n: number) => 's'.repeat(n)
 test('fitStatus: the row never passes STATUS_MAX, segments stay whole, nudges are cut or counted', () => {
   expect(STATUS_MAX).toBe(2000)
   // A 2131-character row: one 2100-character nudge and a short segment.
-  const cases: { name: string; nudges: string[]; segments: string[]; whole?: boolean; tail?: RegExp; more?: string }[] = [
+  const cases: { name: string; nudges: string[]; segments: string[]; whole?: boolean; tail?: RegExp; more?: string; cutEnd?: boolean }[] = [
     { name: 'segments alone fit', nudges: [], segments: ['sat 5m', 'stand up'], whole: true },
     { name: 'a nudge that fits is kept whole', nudges: ['stretch'], segments: ['sat 5m'], whole: true },
     { name: '2131 characters in all', nudges: ['n'.repeat(2131 - SEPARATOR.length - 'nudge: '.length - 6)], segments: ['sat 5m'], tail: /…/ },
     { name: 'many nudges', nudges: Array.from({ length: 30 }, (_, i) => `${i} ${'w'.repeat(190)}`), segments: ['sat 5m', 'ctx 42%'], tail: /\+\d+ more$/ },
     { name: 'long segments leave little room', nudges: ['a'.repeat(200), 'b'.repeat(200)], segments: [seg(1900)], tail: /\+\d+ more$/ },
-    { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '+3 more' },
+    { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '+3 more', cutEnd: true },
+    { name: 'a 9662-character row of segments', nudges: ['stretch'], segments: [seg(9000), 'sat 5m', seg(640)], cutEnd: true },
   ]
   for (const c of cases) {
     const { nudgeRow, text } = fitStatus(c.nudges, c.segments)
-    expect(text.length <= STATUS_MAX || c.name === 'no room for any nudge').toBe(true)
+    expect(text.length <= STATUS_MAX).toBe(true)
     expect(nudgeRow.length <= STATUS_MAX).toBe(true)
-    for (const s of c.segments) expect(text.includes(s)).toBe(true)
+    if (c.cutEnd) expect(text.endsWith('…')).toBe(true)
+    else for (const s of c.segments) expect(text.includes(s)).toBe(true)
     if (c.whole) expect(text).toBe([...c.nudges.map(n => `nudge: ${n}`), ...c.segments].join(SEPARATOR))
     if (c.tail) expect(c.tail.test(nudgeRow)).toBe(true)
     if (c.more) expect(nudgeRow).toBe(c.more)

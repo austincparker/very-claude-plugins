@@ -136,7 +136,7 @@ function cut(text: string, length: number): string {
 }
 
 /**
- * Fits the fired nudges and the segments into `max` characters. Segments are short and always stay whole; the
+ * Fits the fired nudges and the segments into `max` characters. Segments stay whole while they fit together; the
  * room they leave goes to the nudges in order, each cut with an ellipsis when it does not fit, and the nudges
  * with no room are counted as "+N more". `nudgeRow` is the nudges alone (empty with none), `text` the whole row.
  */
@@ -162,8 +162,9 @@ export function fitStatus(nudges: readonly string[], segments: readonly string[]
       break
     }
   }
-  const nudgeRow = items.join(SEPARATOR)
-  return { nudgeRow, text: joinSegments([nudgeRow, ...kept]) }
+  const nudgeRow = cut(items.join(SEPARATOR), max)
+  // Segments too long to fit together lose their tail to an ellipsis, so the row never passes what the terminal draws.
+  return { nudgeRow, text: cut(joinSegments([nudgeRow, ...kept]), max) }
 }
 
 export function joinSegments(parts: readonly string[]): string {

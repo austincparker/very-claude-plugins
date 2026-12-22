@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- The status row is held to 2,000 characters, the most the terminal draws, so its tail is no longer lost. Segments stay whole; fired nudges are cut with an ellipsis to the room left, and nudges with no room show as `+N more`. The same bound applies to the nudge row the status line launcher draws.
+- The status row is held to 2,000 characters, the most the terminal draws, so its tail is no longer lost. Segments stay whole while they fit together, and a row of segments longer than that (one of 9,662 characters was seen) is cut with an ellipsis at 2,000; fired nudges are cut with an ellipsis to the room left, and nudges with no room show as `+N more`. The same bound applies to the nudge row the status line launcher draws.
 
 ### Changed
 
