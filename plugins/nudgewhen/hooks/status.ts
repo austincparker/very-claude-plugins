@@ -155,6 +155,9 @@ export function fitStatus(nudges: readonly string[], segments: readonly string[]
   const kept = segments.filter(s => s !== '')
   const segText = kept.join(SEPARATOR)
   const room = max - segText.length - (segText === '' ? 0 : SEPARATOR.length)
+  const whole = nudges.map(n => NUDGE_PREFIX + n)
+  const wholeRow = whole.join(SEPARATOR)
+  if (wholeRow.length <= room) return { nudgeRow: wholeRow, text: cut(joinSegments([wholeRow, ...kept]), max) }
   const items: string[] = []
   let used = 0
   const minimum = NUDGE_PREFIX.length + 1 + ELLIPSIS.length

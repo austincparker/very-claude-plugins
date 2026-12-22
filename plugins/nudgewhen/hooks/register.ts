@@ -637,14 +637,15 @@ async function redraw($: EngineInterface) {
   }
   const viaLauncher = (await hasLauncher($)) && (await onTerminal($))
   const fit = fitStatus(shown.map(f => f.text), parts, viaLauncher ? STATUS_MAX - LAUNCHER_ROOM : STATUS_MAX)
-  if (shown.length > 0) rows.unshift(['nudge', fit.nudgeRow])
+  const hasNudgeRow = fit.nudgeRow !== ''
+  if (hasNudgeRow) rows.unshift(['nudge', fit.nudgeRow])
   if (viaLauncher) {
     // The launcher draws the row: leave ui.status empty so the text shows once.
     if (state.lastStatus !== undefined) {
       state.lastStatus = undefined
       $.ui.status(undefined)
     }
-    await writeSegments($, now, (shown.length > 0 ? ['nudge', ...names] : names).join(','), rows)
+    await writeSegments($, now, (hasNudgeRow ? ['nudge', ...names] : names).join(','), rows)
     return
   }
   const text = fit.text || undefined

@@ -244,18 +244,23 @@ test('fitStatus: the row never passes STATUS_MAX, segments stay whole, nudges ar
     { name: 'long segments leave little room', nudges: ['a'.repeat(200), 'b'.repeat(200)], segments: [seg(1900)], tail: /\+\d+ more$/ },
     { name: 'no room for any nudge', nudges: ['a', 'b', 'c'], segments: [seg(1999)], more: '' },
     { name: 'a marker that does not fit is left out', nudges: ['a', 'b', 'c'], segments: [seg(1990)], more: '' },
+    { name: 'a marker one character short is left out', nudges: ['a', 'b', 'c'], segments: [seg(1989)], more: '' },
+    { name: 'a marker that fits exactly is kept', nudges: ['a', 'b', 'c'], segments: [seg(1988)], more: '+3 more' },
     { name: 'a marker that fits is kept', nudges: ['a', 'b', 'c'], segments: [seg(1980)], more: '+3 more' },
     { name: 'a 9662-character row of segments', nudges: ['stretch'], segments: [seg(9000), 'sat 5m', seg(640)], cutEnd: true },
   ]
   for (const c of cases) {
     const { nudgeRow, text } = fitStatus(c.nudges, c.segments)
-    expect(text.length <= STATUS_MAX).toBe(true)
-    expect(nudgeRow.length <= STATUS_MAX).toBe(true)
-    if (c.cutEnd) expect(text.endsWith('…')).toBe(true)
+    expect(text.length).toBeLessThanOrEqual(STATUS_MAX)
+    expect(nudgeRow.length).toBeLessThanOrEqual(STATUS_MAX)
+    if (c.cutEnd) {
+      expect(text.endsWith('…')).toBe(true)
+      expect(nudgeRow).toBe('')
+    }
     else for (const s of c.segments) expect(text.includes(s)).toBe(true)
     if (c.whole) expect(text).toBe([...c.nudges.map(n => `nudge: ${n}`), ...c.segments].join(SEPARATOR))
     if (c.tail) expect(c.tail.test(nudgeRow)).toBe(true)
-    if (c.more) expect(nudgeRow).toBe(c.more)
+    if (c.more !== undefined) expect(nudgeRow).toBe(c.more)
     if (c.nudges.length === 0) expect(nudgeRow).toBe('')
   }
 })
@@ -264,16 +269,37 @@ test('fitStatus: the counted nudges are exactly the ones left out', () => {
   const nudges = Array.from({ length: 30 }, (_, i) => `${String(i).padStart(2, '0')} ${'w'.repeat(190)}`)
   const { nudgeRow } = fitStatus(nudges, ['sat 5m'])
   const shown = nudgeRow.split(SEPARATOR)
-  const m = /^\+(\d+) more$/.exec(shown[shown.length - 1] ?? "")
+  const m = /^\+(\d+) more$/.exec(shown[shown.length - 1] ?? '')
   expect(m !== null).toBe(true)
   expect(shown.length - 1 + Number(m?.[1])).toBe(30)
 })
 
 test('fitStatus: a cut never splits a grapheme and a launcher-sized max leaves room', () => {
   const family = '👨‍👩‍👧'
-  const { nudgeRow } = fitStatus([`${family.repeat(20)}`], [], 12)
-  expect(nudgeRow.endsWith('…')).toBe(true)
-  expect(nudgeRow.length <= 12).toBe(true)
-  expect(/(?:👨‍👩‍👧)*…$/.test(nudgeRow.slice('nudge: '.length))).toBe(true)
-  expect(fitStatus(['x'], ['s'.repeat(50)], 40).text.length <= 40).toBe(true)
+  // 'nudge: ' is 7 units and one family is 8, so 24 leaves room for two whole clusters and the ellipsis.
+  const { nudgeRow } = fitStatus([family.repeat(20)], [], 24)
+  expect(nudgeRow).toBe(`nudge: ${family.repeat(2)}…`)
+  // 22 leaves room for one cluster: a cut between the clusters' parts would leave a lone emoji.
+  expect(fitStatus([family.repeat(20)], [], 22).nudgeRow).toBe(`nudge: ${family}…`)
+  expect(fitStatus(['x'], ['s'.repeat(50)], 40).text.length).toBeLessThanOrEqual(40)
+})
+
+test('fitStatus: nudges that fit whole are never cut for a marker', () => {
+  // 100- and 1-character nudges with exactly the room they need.
+  const nudges = ['a'.repeat(100), 'b']
+  const row = nudges.map(n => `nudge: ${n}`).join(SEPARATOR)
+  expect(fitStatus(nudges, [], row.length).nudgeRow).toBe(row)
+  expect(fitStatus(nudges, ['sat 5m'], row.length + SEPARATOR.length + 'sat 5m'.length).nudgeRow).toBe(row)
+})
+
+test('fitStatus: kept nudges are whole and in order before the marker', () => {
+  const nudges = Array.from({ length: 30 }, (_, i) => `${String(i).padStart(2, '0')} ${'w'.repeat(190)}`)
+  const parts = fitStatus(nudges, ['sat 5m']).nudgeRow.split(SEPARATOR)
+  const kept = parts.slice(0, -1)
+  expect(kept.length).toBeGreaterThan(0)
+  kept.forEach((part, i) => {
+    const full = `nudge: ${nudges[i]}`
+    expect(part === full || (part.endsWith('…') && full.startsWith(part.slice(0, -1)))).toBe(true)
+    if (i < kept.length - 1) expect(part).toBe(full)
+  })
 })
