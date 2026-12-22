@@ -156,7 +156,7 @@ Your nudges, sitting log, tone lines, titles, work hours, work days, bedtime and
 | `ci` | the newest CI nudge | the hosted server; blank until you sign in |
 | `reviews` | the newest review nudge | the hosted server; blank until you sign in |
 
-`break` and `sit` only show inside your work hours and work days. Nudges that just fired show first, ahead of the segments. Each status row is held to 2,000 characters, nudgewhen's own cap, with the status line launcher too: segments stay whole while they fit and a row still over the bound is cut with an ellipsis; a nudge that does not fit is cut with an ellipsis and nudges with no room count as "+N more"; `/nudge list` shows the full text of every nudge that fired in the last ten minutes.
+`break` and `sit` only show inside your work hours and work days. Nudges that just fired show first, ahead of the segments. Each status row is held to 2,000 characters, the status line launcher's too. Segments stay whole while they fit. A row still over the bound is cut with an ellipsis. A nudge that does not fit is cut with an ellipsis, and nudges with no room count as "+N more". The launcher counts code points and needs a UTF-8 locale (C.UTF-8 or en_US.UTF-8) to cap the row. /nudge list` shows the full text of every nudge that fired in the last ten minutes.
 
 What a mod cannot read, so only a `statusLine` command can show it:
 

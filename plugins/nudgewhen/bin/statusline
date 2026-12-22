@@ -201,7 +201,9 @@ $content
 NUDGEWHEN_FILE
 )
 # One row never passes 2000 characters; a longer one loses its tail to an ellipsis.
-# Counted under a UTF-8 locale so a multibyte character is never cut in half.
+# Counted in code points under a UTF-8 locale (C.UTF-8 or en_US.UTF-8), so a multibyte character is never
+# cut in half; a grapheme of several code points can be. Without such a locale the row prints uncut.
+row=$(printf '%s' "$row" | tr '\n\r' '  ')
 for loc in C.UTF-8 en_US.UTF-8; do
   [ "$(printf '…' | LC_ALL=$loc wc -m | tr -d ' ')" = 1 ] || continue
   if [ "$(printf '%s' "$row" | LC_ALL=$loc wc -m | tr -d ' ')" -gt 2000 ]; then

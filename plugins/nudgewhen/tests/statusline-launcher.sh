@@ -322,12 +322,28 @@ run only -
 check 'the sweep runs under only' [ ! -e "$state/s1.txt" ]
 
 # --- a row past 2000 characters is cut with an ellipsis ---
+loc=
+for l in C.UTF-8 en_US.UTF-8; do
+  [ "$(printf '…' | LC_ALL=$l wc -m | tr -d ' ')" = 1 ] && { loc=$l; break; }
+done
 reset
 long=$(awk 'BEGIN { for (i = 0; i < 9000; i++) printf "c" }')
 seg s1 "$(now_ms)" 'ci,effort' "ci${TAB}${long}"
 run only -
-expect 'a 9000-character row is cut to 2000 characters' 2000 "$(printf '%s' "$out" | LC_ALL=en_US.UTF-8 wc -m | tr -d ' ')"
+expect 'a 9000-character row is cut to 2000 characters' 2000 "$(printf '%s' "$out" | LC_ALL=${loc:-C} wc -m | tr -d ' ')"
 check 'the cut row ends with an ellipsis' [ "${out%…}" != "$out" ]
+
+# --- the cap counts characters, not bytes, and a newline in a row does not escape it ---
+if [ -n "$loc" ]; then
+  reset
+  wide=$(awk 'BEGIN { for (i = 0; i < 3000; i++) printf "é" }')
+  seg s1 "$(now_ms)" 'ci,effort' "ci${TAB}${wide}"
+  run only -
+  expect 'a multibyte row is cut to 2000 characters' 2000 "$(printf '%s' "$out" | LC_ALL=$loc wc -m | tr -d ' ')"
+  check 'the multibyte cut keeps whole characters and ends with an ellipsis' [ "${out%é…}" != "$out" ]
+else
+  pass 'no UTF-8 locale on this host: the cap is skipped, as documented'
+fi
 
 printf '# %s tests, %s failed\n' "$n" "$fails"
 [ "$fails" -eq 0 ]
