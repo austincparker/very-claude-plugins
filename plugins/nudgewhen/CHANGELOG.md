@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Push a PR along after (days)** (`stale_pr_days`), beside **Nudge sessions when idle?**: a whole number of days from 0 to 365, 0 (off) by default. nudgewhen stores it for a checker run outside the session, which nudges the owner of an open pull request that has had no commit or review for longer than that. nudgewhen never merges or approves a pull request.
+- **Push a PR along after (days)** (`stale_pr_days`), beside **Nudge sessions when idle?**: a whole number of days from 0 to 365, 0 (off) by default. nudgewhen only stores it, for a checker run outside the session to read; nudgewhen itself sends no nudge for it. nudgewhen never merges or approves a pull request.
 - `/nudge stale-pr <days>`, `/nudge stale-pr off` and `/nudge stale-pr` set, clear and show it.
 
 ## [0.8.0]

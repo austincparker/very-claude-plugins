@@ -978,11 +978,11 @@ async function control($: EngineInterface, verb: string, arg: string, now: numbe
   }
 }
 
-const STALE_USAGE = `Usage: /nudge stale-pr <days>|off (a whole number from 1 to ${STALE_DAYS_MAX}; 0 or off turns it off).`
+const STALE_USAGE = `Usage: /nudge stale-pr <days>|off (a whole number from 0 to ${STALE_DAYS_MAX}, or off).`
 
 function staleLine(days: number): string {
   if (days === 0) return 'Stale PR nudge is off.'
-  return `Stale PR nudge is on: an open PR with no commit or review for more than ${days} day${days === 1 ? '' : 's'} gets its owner nudged. nudgewhen never merges or approves a PR.`
+  return `Stale PR days is set to ${days}: a checker run outside the session reads it for an open PR with no commit or review for more than ${days} day${days === 1 ? '' : 's'}. nudgewhen never merges or approves a PR.`
 }
 
 /** `/nudge stale-pr` shows the setting; with days or off it saves `stale_pr_days`. nudgewhen only stores the number; a checker run outside the session reads it. */

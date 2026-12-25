@@ -221,9 +221,9 @@ It needs plugin hooks turned on, since it reads Claude Code's own end-of-turn re
 
 ## Stale pull requests
 
-**Push a PR along after (days)** holds a whole number of days, 0 to 365, and is 0 (off) by default. Set it in `/config` or with `/nudge stale-pr <days>`; `/nudge stale-pr off` turns it off.
+**Push a PR along after (days)** holds a whole number of days, 0 to 365, and is 0 (off) by default. Set it in `/config` (a change there shows in `/nudge stale-pr` from the next session) or with `/nudge stale-pr <days>`; `/nudge stale-pr off` turns it off.
 
-nudgewhen only stores the number, in `settings.json` under `pluginConfigs."nudgewhen@very-claude-plugins".options.stale_pr_days`. A checker you run outside the session reads it there: an open pull request with no commit and no submitted review for longer than that many days gets its owner nudged, at most once per that many days. Comments and label changes do not count as activity. nudgewhen never merges, approves, comments on or labels a pull request; every merge still goes through the repository's own checks.
+nudgewhen only stores the number and sends no nudge for it. A checker you run outside the session reads it from the plugin's saved options; the checker is not part of nudgewhen. The intended reading: an open pull request with no commit and no submitted review for longer than that many days is stale, and comments and label changes do not count as activity. nudgewhen never merges, approves, comments on or labels a pull request; every merge still goes through the repository's own checks.
 
 A value that is not a whole number from 0 to 365 reads as off, and a toast says so once.
 

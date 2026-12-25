@@ -94,7 +94,7 @@
     "stale_pr_days": {
       "type": "number",
       "title": "Push a PR along after (days)",
-      "description": "0 is off. With a whole number of days, an open pull request with no commit or review for longer than that gets its owner nudged, at most once per that many days. nudgewhen only stores the number; a checker run outside the session reads it. nudgewhen never merges or approves a pull request.",
+      "description": "0 is off. A whole number of days, 0 to 365, that a checker run outside the session reads as the age at which an open pull request with no commit or review counts as stale. nudgewhen only stores the number and sends no nudge for it. A change made here shows in /nudge stale-pr from the next session. nudgewhen never merges or approves a pull request.",
       "default": 0,
       "min": 0,
       "max": 365

@@ -113,12 +113,12 @@ export function readControls(options: Readonly<Record<string, unknown>>): { cont
   }
 }
 
-/** The most days `stale_pr_days` holds; plugin.json's `max` must match. */
+/** The most days `stale_pr_days` holds; plugin.json's `min` (0) and `max` must match. */
 export const STALE_DAYS_MAX = 365
 
 /** The stored `stale_pr_days`: a whole number 0 to the cap is kept, 0 meaning off; anything else reads as off with `bad` set. */
 export function readStaleDays(v: unknown): { days: number; bad: boolean } {
-  if (v === undefined || v === null) return { days: 0, bad: false }
+  if (v === undefined || v === null || v === '') return { days: 0, bad: false }
   const ok = typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= STALE_DAYS_MAX
   return ok ? { days: v, bad: false } : { days: 0, bad: true }
 }
