@@ -51,6 +51,7 @@ Install asks for these; change them later in `/config`. **Nudge sessions when id
 | Ghostty titles (`titles`) | on | `on` sets the Ghostty tab and window titles at session start (only when a role, a set or a stored title exists); `off` leaves them alone |
 | Status line segments (`status_segments`) | `sit,bed,hosted` | what the status line shows, in order |
 | Nudge sessions when idle? (`idle_nudge`) | off | run the idle check when a session sits idle holding background work |
+| Push a PR along after (days) (`stale_pr_days`) | 0 (off) | a whole number of days, up to 365; see Stale pull requests |
 | Status line (`status_line`) | off | `off`, `wrap` or `only`; see Status line replacement |
 
 An invalid time, range or day list falls back to its default and a toast says so once. Empty means always (work hours, work days) or none (quiet hours). Times are 24-hour and local; ranges may cross midnight.
@@ -69,6 +70,7 @@ Each of these has a command that checks the value and saves it:
 | `/nudge status model,cost,branch` | `status_segments` (no argument lists the current ones and every name) |
 | `/nudge statusline wrap` | `status_line` (`wrap`, `only` or `off`; no argument says whether it is on) |
 | `/nudge tone vulgar` | `tone` |
+| `/nudge stale-pr 14` | `stale_pr_days` (`off` or `0` turns it off; no argument shows it) |
 
 ## Tone
 
@@ -216,6 +218,14 @@ The `nudgewhen:idle-nudge` skill asks whether the session truly needs to sit idl
 Turn on **Nudge sessions when idle?** and nudgewhen runs it for you. When Claude ends a turn still holding waits and you send no prompt for two minutes, it runs the nudge. Waits are background shells, agents, workflows, monitors Claude started, and scheduled wake-ups. It runs once per wait: the same waits never trigger it twice, a new one does. A draft in your prompt box holds it off a minute at a time, for up to five minutes. Nudge skills says which skill runs.
 
 It needs plugin hooks turned on, since it reads Claude Code's own end-of-turn report of background work; with hooks off it finds no report and does nothing. The report goes to a private temporary directory made for the session and is deleted when the session ends. With the setting off, the plugin's Stop hook still starts a shell at the end of each turn, and the shell exits at once without writing anything. The idle nudge runs a turn, which uses your usage, so the setting is off by default.
+
+## Stale pull requests
+
+**Push a PR along after (days)** holds a whole number of days, 0 to 365, and is 0 (off) by default. Set it in `/config` (a change there shows in `/nudge stale-pr` from the next session) or with `/nudge stale-pr <days>`; `/nudge stale-pr off` turns it off.
+
+nudgewhen only stores the number and sends no nudge for it. A checker you run outside the session reads it from the plugin's saved options; the checker is not part of nudgewhen. The intended reading: an open pull request with no commit and no submitted review for longer than that many days is stale, and comments and label changes do not count as activity. nudgewhen never merges, approves, comments on or labels a pull request; every merge still goes through the repository's own checks.
+
+A value that is not a whole number from 0 to 365 reads as off, and a toast says so once.
 
 ## Development
 

@@ -1,6 +1,6 @@
 {
   "name": "nudgewhen",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Nudges in Claude Code: take a break, go to bed, and any reminder you set with /nudge or by asking Claude. Optional hosted CI and review nudges come from the third-party nudgewhen.dev server, and only after you sign in to it.",
   "author": {
     "name": "Austin Parker"
@@ -90,6 +90,14 @@
       "title": "Nudge sessions when idle?",
       "description": "When a session ends its turn still holding background work or a scheduled wake-up and then sits with no prompt from you, run the idle nudge (`idle-nudge`): it hands off what a script can finish and says whether the session can close. Runs a turn, which uses your usage. See the README for the timing.",
       "default": false
+    },
+    "stale_pr_days": {
+      "type": "number",
+      "title": "Push a PR along after (days)",
+      "description": "0 is off. A whole number of days, 0 to 365, that a checker run outside the session reads as the age at which an open pull request with no commit or review counts as stale. nudgewhen only stores the number and sends no nudge for it. A change made here shows in /nudge stale-pr from the next session. nudgewhen never merges or approves a pull request.",
+      "default": 0,
+      "min": 0,
+      "max": 365
     },
     "status_line": {
       "type": "string",
