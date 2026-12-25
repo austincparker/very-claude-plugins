@@ -15,8 +15,11 @@ import {
   parseHHMM,
   parsePause,
   parseRange,
+  STALE_DAYS_MAX,
+  parseStaleDays,
   readControls,
   readHold,
+  readStaleDays,
 } from './controls'
 import type { Controls, Hold } from './controls'
 import {
@@ -63,7 +66,7 @@ import { LAUNCHER, LAUNCHER_ROOM, STATUS_MAX, fitStatus } from './status'
 import type { Free, Launcher, Paid } from './status'
 import { SAMPLE_MS, isSampler, localStamp, num, readLog, readSit, report, satMinutes, step } from './sitting'
 
-type Config = { sitMin: number; awayMin: number; bedtime: boolean; controls: Controls; segments: string; tone: Tone; titles: boolean }
+type Config = { sitMin: number; awayMin: number; bedtime: boolean; controls: Controls; segments: string; tone: Tone; titles: boolean; staleDays: number }
 type Fired = { id: number; text: string; at: number }
 type Source = 'ioreg' | 'xprintidle' | 'prompts'
 
@@ -89,7 +92,7 @@ const TOOL_DESCRIPTION = [
 ].join(' ')
 
 const fresh = () => ({
-  cfg: { sitMin: 30, awayMin: 5, bedtime: true, controls: readControls({}).controls, segments: DEFAULT_SEGMENTS } as Config,
+  cfg: { sitMin: 30, awayMin: 5, bedtime: true, controls: readControls({}).controls, segments: DEFAULT_SEGMENTS, staleDays: 0 } as Config,
   warnings: [] as string[],
   branch: undefined as { at: number; value: string } | undefined,
   source: undefined as Source | undefined,
@@ -144,6 +147,9 @@ function config(options: PluginOptions): { cfg: Config; warnings: string[] } {
   if (oldBed !== undefined && (options.bedtime === undefined || options.bedtime === '23:00')) carried.bedtime = oldBed
   if (oldWake !== undefined && (options.wake === undefined || options.wake === '05:00')) carried.wake = oldWake
   const { controls, warnings } = readControls(carried)
+  const stale = readStaleDays(options.stale_pr_days)
+  const texts = warnings.map(w => w.text)
+  if (stale.bad) texts.push(`nudgewhen: stale_pr_days ${JSON.stringify(String(options.stale_pr_days))} is not valid; using the default (off).`)
   return {
     cfg: {
       sitMin: n('sit_minutes', 30),
@@ -153,8 +159,9 @@ function config(options: PluginOptions): { cfg: Config; warnings: string[] } {
       segments: typeof options.status_segments === 'string' ? options.status_segments : DEFAULT_SEGMENTS,
       tone: readTone(options.tone),
       titles: readTitlesOn(options.titles),
+      staleDays: stale.days,
     },
-    warnings: warnings.map(w => w.text),
+    warnings: texts,
   }
 }
 
@@ -727,7 +734,7 @@ async function forget($: EngineInterface): Promise<string> {
 }
 
 /** Writes one `userConfig` field through the engine; null on success, else why it was refused. */
-async function setting($: EngineInterface, key: string, value: string): Promise<string | null> {
+async function setting($: EngineInterface, key: string, value: string | number): Promise<string | null> {
   try {
     const r = await $.config.set({ key: `nudgewhen.${key}`, value })
     if (r.deny !== undefined) return `Could not change ${key}: ${logText(r.deny)}`
@@ -971,6 +978,24 @@ async function control($: EngineInterface, verb: string, arg: string, now: numbe
   }
 }
 
+const STALE_USAGE = `Usage: /nudge stale-pr <days>|off (a whole number from 1 to ${STALE_DAYS_MAX}; 0 or off turns it off).`
+
+function staleLine(days: number): string {
+  if (days === 0) return 'Stale PR nudge is off.'
+  return `Stale PR nudge is on: an open PR with no commit or review for more than ${days} day${days === 1 ? '' : 's'} gets its owner nudged. nudgewhen never merges or approves a PR.`
+}
+
+/** `/nudge stale-pr` shows the setting; with days or off it saves `stale_pr_days`. nudgewhen only stores the number; a checker run outside the session reads it. */
+async function staleCommand($: EngineInterface, arg: string): Promise<string> {
+  if (arg === '') {
+    const line = staleLine(state.cfg.staleDays)
+    return state.cfg.staleDays === 0 ? `${line} Turn it on with /nudge stale-pr <days>.` : line
+  }
+  const days = parseStaleDays(arg)
+  if (days === null) return STALE_USAGE
+  return (await setting($, 'stale_pr_days', days)) ?? staleLine(days)
+}
+
 async function toneCommand($: EngineInterface, arg: string): Promise<string> {
   if (arg !== 'plain' && arg !== 'vulgar') return 'Usage: /nudge tone plain|vulgar'
   return (await setting($, 'tone', arg)) ?? `Tone is now ${arg}.`
@@ -1113,6 +1138,8 @@ async function handle($: EngineInterface, args: string): Promise<string> {
   if (st) return statusCommand($, (st[1] ?? '').trim())
   const sl = /^statusline(?:\s+(.*))?$/i.exec(a)
   if (sl) return statuslineCommand($, (sl[1] ?? '').trim())
+  const sp = /^stale-pr(?:\s+(.*))?$/i.exec(a)
+  if (sp) return staleCommand($, (sp[1] ?? '').trim())
   const tn = /^tone(?:\s+(.*))?$/i.exec(a)
   if (tn) return toneCommand($, (tn[1] ?? '').trim().toLowerCase())
   const tt = /^title(?:\s+(.*))?$/i.exec(a)
@@ -1197,7 +1224,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'nudge',
       description: 'Set, list or cancel nudges; snooze or pause them; set bedtime, work hours and quiet hours; set the tone, plain or vulgar, and your own lines for it; set the Ghostty tab title (role) and window title (working set); choose status line segments and run the status line launcher; manage hosted nudges; /nudge report shows your sitting log',
-      argumentHint: 'in 20m <text> | at 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
+      argumentHint: 'in 20m <text> | at 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | stale-pr <days>|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
       immediate: true,
     })
     await $.tool.register({

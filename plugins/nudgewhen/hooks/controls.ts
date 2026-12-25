@@ -113,6 +113,25 @@ export function readControls(options: Readonly<Record<string, unknown>>): { cont
   }
 }
 
+/** The most days `stale_pr_days` holds; plugin.json's `max` must match. */
+export const STALE_DAYS_MAX = 365
+
+/** The stored `stale_pr_days`: a whole number 0 to the cap is kept, 0 meaning off; anything else reads as off with `bad` set. */
+export function readStaleDays(v: unknown): { days: number; bad: boolean } {
+  if (v === undefined || v === null) return { days: 0, bad: false }
+  const ok = typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= STALE_DAYS_MAX
+  return ok ? { days: v, bad: false } : { days: 0, bad: true }
+}
+
+/** A `/nudge stale-pr` argument: `off` or a whole number 0 to the cap, else null. */
+export function parseStaleDays(arg: string): number | null {
+  const a = arg.trim()
+  if (/^off$/i.test(a)) return 0
+  if (!/^\d{1,3}$/.test(a)) return null
+  const n = Number(a)
+  return n <= STALE_DAYS_MAX ? n : null
+}
+
 /** Whether break nudges apply at `now`: inside the work days and the work hours, each empty meaning always. The after-midnight part of a wrapping shift counts toward the day it began on. */
 export function isWorkTime(c: Controls, now: number): boolean {
   const minute = minuteOfDay(now)
