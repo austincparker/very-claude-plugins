@@ -23,7 +23,9 @@ const STORED: [string, unknown, { days: number; bad: boolean }][] = [
   ['past the cap', 366, { days: 0, bad: true }],
   ['negative', -1, { days: 0, bad: true }],
   ['a fraction', 1.5, { days: 0, bad: true }],
-  ['a string', '7', { days: 0, bad: true }],
+  ['whole days as a string', '7', { days: 7, bad: false }],
+  ['a word', 'week', { days: 0, bad: true }],
+  ['a string past the cap', '366', { days: 0, bad: true }],
   ['a boolean', true, { days: 0, bad: true }],
   ['not finite', Number.NaN, { days: 0, bad: true }],
 ]
