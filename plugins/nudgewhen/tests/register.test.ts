@@ -7,11 +7,11 @@ import { MINUTE } from '../hooks/schedule'
 const TOOL = 'mcp__nudgewhen__nudge'
 
 /** Stands for the engine beneath the mod: a machine idle for `idleMs`, and a record of what the mod showed. */
-function world(on: On, now: number, entries: Record<string, unknown> = {}, idleMs = 1000) {
+function world(on: On, now: number, entries: Record<string, unknown> = {}, idleMs = 1000, session = () => 'session-a') {
   const clock = mock.clock(on, { now })
   mock.store(on, entries)
   const shown = { toasts: [] as string[], notified: [] as string[], status: undefined as string | undefined }
-  on('session.id', () => ({ value: 'session-a' }))
+  on('session.id', () => ({ value: session() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__nudgewhen__${e.name}` } }))
@@ -86,6 +86,18 @@ for (const reason of ['clear', 'resume'] as const) {
     expect(shown.toasts).toEqual(['nudge: stretch'])
   })
 }
+
+test('titles go with a /clear to the new session', async ($, on) => {
+  let id = 'session-a'
+  const { clock } = world(on, localAt(12), {}, 1000, () => id)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'title role builder')
+  await $.session.end({ reason: 'clear', sessionId: id, resume: { id } })
+  id = 'session-b'
+  await clock.advance(30_000)
+  expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
+})
 
 test('/nudge cancels by id and refuses an unknown one', async ($, on) => {
   world(on, localAt(12))

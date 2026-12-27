@@ -96,6 +96,8 @@ const fresh = () => ({
   source: undefined as Source | undefined,
   probedAt: 0,
   sessionId: '',
+  /** The session a /clear ended, until the next tick learns the new id. */
+  clearedFrom: '',
   cwd: '',
   lastAgentNudge: 0,
   lastStatus: undefined as string | undefined,
@@ -664,6 +666,10 @@ async function tick($: EngineInterface) {
     void refreshProgress($)
     // A /clear or a /resume gives the running process a new session, with no session.start.
     state.sessionId = await $.session.id()
+    if (state.clearedFrom !== '' && state.clearedFrom !== state.sessionId) {
+      await carryTitles($, state.clearedFrom, state.sessionId)
+      state.clearedFrom = ''
+    }
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
@@ -995,6 +1001,19 @@ function readTitleMap(v: unknown): Record<string, TitleEntry> {
   return out
 }
 
+/** Gives the session a /clear started the titles stored for the one it ended; that one keeps them for a resume. */
+async function carryTitles($: EngineInterface, from: string, to: string) {
+  await locked(async () => {
+    const map = readTitleMap(await $.store.get('titles'))
+    const held = map[from]
+    if (held === undefined || map[to] !== undefined) return
+    map[to] = held
+    const ids = Object.keys(map)
+    for (const id of ids.slice(0, Math.max(0, ids.length - TITLES_MAX))) delete map[id]
+    await $.store.set('titles', map)
+  })
+}
+
 /** The tab and window titles this session wants: the stored pair first, then NUDGEWHEN_ROLE and NUDGEWHEN_SET. */
 async function wantedTitles($: EngineInterface): Promise<TitleEntry> {
   const stored = readTitleMap(await $.store.get('titles'))[state.sessionId]
@@ -1234,11 +1253,14 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       // The process goes on with no session.start, so the timer and the bars go on too.
+      // A resumed session has titles of its own; a cleared one takes these along.
+      state.clearedFrom = e.reason === 'clear' ? state.clearedFrom || e.sessionId : ''
       endGoal()
       await endIdle($).catch(() => undefined)
       return next(e)
     }
-    await endProgress($).catch(() => undefined)
+    // On `unload` the session and its background tasks go on, so their bars do too.
+    if (e.reason !== 'unload') await endProgress($).catch(() => undefined)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined
