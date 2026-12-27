@@ -94,7 +94,7 @@
     "progress_bars": {
       "type": "boolean",
       "title": "Progress bars",
-      "description": "Show a bar above the prompt, at the right, for each long job that writes a progress file. Shows in the fullscreen layout and the desktop app's Code tab. See the README for the file.",
+      "description": "Show a bar above the prompt, at the right, for each long job that writes a progress file. Needs Claude Code v2.1.331 or later; shows in the fullscreen layout and the desktop app's Code tab. See the README for the file.",
       "default": true
     },
     "status_line": {

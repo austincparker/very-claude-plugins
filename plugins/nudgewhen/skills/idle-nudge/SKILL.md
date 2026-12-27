@@ -38,6 +38,7 @@ A wait needs this session only when both tests from the intro hold: the step aft
 Give each to a detached owner that outlives the session: a `nohup` or `setsid` script with a log, a terminal tab or multiplexer window, a system scheduler, CI or a hosted job, or the forge's auto-merge behind required checks. Never use a background shell or in-process agent of this session; both end with it. When the host offers no detached owner, keep the wait running: report it as `Needs me` if closing would lose something that matters, otherwise add a one-line note and no `Needs me` line.
 
 - The owner runs every gate the session would have run, in order, and stops and records on any failure.
+- An owner that will run for ten minutes or more can show its progress: the `progress-bar` skill has the file it writes.
 - Start the owner first and confirm it runs (its pid, its first log line). Then stop the in-session copy: stop the task, delete the cron.
 - When a nudge started this run, it already listed the waits in its toast; start from that list and confirm each against the session's own tasks.
 

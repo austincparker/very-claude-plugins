@@ -5,6 +5,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 - **Break nudges.** The status line counts how long you've been at the keyboard and says `stand up` at twice your limit. Launching an agent after a long sit pops a toast: the agent has this, go walk.
 - **Bedtime.** Past your bedtime the status line says it's time to wrap up.
 - **Your own nudges.** `/nudge in 20m check the deploy`, or ask Claude: "remind me at 5pm to send the invoice." Due nudges show as a toast, in the status line and as a terminal notification (a desktop banner in terminals that send one).
+- **Progress bars.** A job of ten minutes or more shows a bar, the percent done and the time left in a small box above the prompt. On by default; a job reports by writing a small file, and Claude can do that for the long jobs it starts.
 - **Idle nudge.** A session left holding background work can ask itself whether it needs to stay open, and hand off what a script can finish. Off by default.
 
 ## Install
@@ -46,6 +47,8 @@ A backup, a build or a download that takes ten minutes or more can show a bar in
 
 A job reports by writing one small JSON file, `<name>.json`, to `~/.claude/nudgewhen/progress/` (or `$CLAUDE_CONFIG_DIR/nudgewhen/progress/`), and writing it again as it moves, at least once every few minutes. nudgewhen reads the folder every 15 seconds in each open session. It runs no command for the bars, and nothing in the files leaves your machine.
 
+Claude knows the format, through the `progress-bar` skill: ask for "a progress bar for the backup", or let it add one when it starts a long job.
+
 ```sh
 d=~/.claude/nudgewhen/progress; mkdir -p "$d"
 started=$(date +%s)   # once, when the job starts
@@ -64,7 +67,7 @@ printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.ph
 - **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box, unless it fails or its length is not known yet.
 - **No news:** when a running job's file has not been written for five minutes, the bar says `no news 12m` and drops the time left. A day after its last write the job leaves the box.
 - **Finished:** `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the files; remove yours when you are finished with it.
-- **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, and it covers the transcript beneath it.
+- **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, while the band above the prompt is collapsed, and in screen reader mode. It covers the transcript beneath it.
 - As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. A file over 4 KB is skipped.
 
 ## Settings
