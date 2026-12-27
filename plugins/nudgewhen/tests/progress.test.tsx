@@ -153,7 +153,11 @@ test('set_progress takes a title and an estimate, and says what is missing', () 
   for (const bad of [{}, { title: 'x' }, { title: 'x', minutes_left: -1 }, { title: 'x', minutes_left: '5' }, { title: 'x', state: 'odd' }]) {
     expect('refusal' in checkProgress(bad)).toBe(true)
   }
-  expect(fileFor('../Photo backup: B2', 'ab-cd/12')).toBe('claude-abcd12--photo-backup-b2.json')
+  expect(fileFor('../Photo backup: B2', 'ab-cd/12')).toMatch(/^claude-abcd12--photo-backup-b2-[0-9a-z]+\.json$/)
+  // Titles that differ only past the slug, or in punctuation, keep files of their own.
+  for (const [a, b] of [['C build', 'C++ build'], [`${'x'.repeat(50)} one`, `${'x'.repeat(50)} two`]] as const) {
+    expect(fileFor(a, 's') === fileFor(b, 's')).toBe(false)
+  }
 })
 
 test('a notification that a task ended names the task and how', () => {
@@ -386,6 +390,8 @@ test('a bar Claude set counts down by itself and ends when its job does', async 
       [NOW / 1000, 3600],
       [NOW / 1000 + 1200, 5400],
     ],
+    task: 'b1',
+    session: 'session-a',
   })
   await notify('another', 'completed')
   expect(saved('Upload').state).toBe('running')
@@ -410,6 +416,30 @@ test('a bar Claude set counts down by itself and ends when its job does', async 
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-a', resume: { id: 'session-a' } })
   expect(saved('Index').state).toBe('stopped')
   expect(saved('Mirror').state).toBe('running')
+})
+
+test('a bar keeps its percent and its file, and changes hands with its owner', async ($, on) => {
+  // A task bar on disk that this run of the plugin did not set, as after a reload.
+  const held = JSON.stringify({ title: 'Old', eta_s: 3600, started: NOW / 1000, task: 'b9', session: 'session-z' })
+  const { folder } = engine(on, { 'claude-old.json': held })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const set = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__nudgewhen__set_progress', ...input } as never)
+  const saved = (name: string) => JSON.parse(folder.files[name] ?? '{}') as Record<string, unknown>
+  const upload = fileFor('Upload', 'session-a')
+
+  await set({ title: 'Upload', minutes_left: 60, percent: 80, task_id: 'b1' })
+  await set({ title: 'Upload', state: 'paused' })
+  expect(saved(upload).ratio).toBe(0.8)
+
+  // The same task under a new title moves the same bar; a pid takes it from the task.
+  await set({ title: 'Upload again', minutes_left: 60, task_id: 'b1' })
+  expect(saved(upload).title).toBe('Upload again')
+  await set({ title: 'Upload again', minutes_left: 60, pid: 4242 })
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
+  expect(saved(upload).state).toBe('running')
+
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b9' })
+  expect(saved('claude-old.json').state).toBe('stopped')
 })
 
 test('a process Claude named that ends is written down, with its end only when it was seen running', async ($, on) => {

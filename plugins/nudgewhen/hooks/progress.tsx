@@ -77,6 +77,8 @@ const progress = {
   gone: new Map<string, number>(),
   /** The file of each background task this session set a bar for. */
   own: new Map<string, string>(),
+  /** The file of each title set here, so the title keeps its bar when the session id changes. */
+  names: new Map<string, string>(),
 }
 
 const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? clean(v, max) : '')
@@ -296,7 +298,16 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
     progress.paces = paces
     progress.rows = byNeed(rows)
     const dir = ends.length === 0 ? null : await folder($)
-    if (dir !== null) await Promise.allSettled(ends.map(([job, at]) => writeEnd($, `${dir}/${job.id}`, job, 'stopped', at)))
+    if (dir !== null) {
+      await Promise.allSettled(
+        ends.map(async ([job, at]) => {
+          const path = `${dir}/${job.id}`
+          // Another session or a `set_progress` call may have written since the jobs were read.
+          const held = readJob(job.id, await $.fs.read(path), job.writtenAt)
+          if (JSON.stringify(held) === JSON.stringify(job)) await writeEnd($, path, job, 'stopped', at)
+        }),
+      )
+    }
     const drawn = JSON.stringify(progress.rows)
     if (drawn === progress.drawn) return
     progress.drawn = drawn
@@ -342,10 +353,18 @@ export function checkProgress(input: Record<string, unknown>): Asked | { refusal
   }
 }
 
+/** A short FNV-1a hash, so titles that share a slug keep files of their own. */
+function hash(text: string): string {
+  let h = 0x811c9dc5
+  for (const c of text) h = Math.imul(h ^ (c.codePointAt(0) ?? 0), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
 /** The file for a title: one for each session and title, so a second call moves the same bar. */
 export function fileFor(title: string, session: string): string {
-  const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)
-  return `${OURS}${session.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}-${slug}.json`
+  const lower = title.toLowerCase()
+  const slug = lower.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)
+  return `${OURS}${session.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}-${slug}-${hash(lower)}.json`
 }
 
 async function setProgress($: EngineInterface, input: Record<string, unknown>): Promise<string> {
@@ -354,7 +373,9 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const dir = await folder($)
   if (dir === null) return 'There is no home folder to keep the bar in. No bar was set.'
   const session = await $.session.id()
-  const name = fileFor(asked.title, session)
+  const key = asked.title.toLowerCase()
+  const name = progress.own.get(asked.task) ?? progress.names.get(key) ?? fileFor(asked.title, session)
+  progress.names.set(key, name)
   const now = await $.clock.now()
   const last = readJob(name, await $.fs.read(`${dir}/${name}`).catch(() => ''), now)
   const isRunning = asked.body.state === 'running'
@@ -364,16 +385,21 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const guesses = [...(job?.guesses ?? []), ...(asked.body.eta_s === undefined ? [] : [[at, asked.body.eta_s]])]
   if (guesses.length > GUESSES_MAX) guesses.splice(1, guesses.length - GUESSES_MAX)
   const isEnd = asked.body.state === 'done' || asked.body.state === 'failed' || asked.body.state === 'stopped'
+  // A new owner, a task or a process, takes the bar from the task that had it.
+  if (asked.task !== '' || 'pid' in asked.body) {
+    for (const [task, file] of progress.own) if (file === name) progress.own.delete(task)
+  }
+  if (asked.task !== '') progress.own.set(asked.task, name)
+  const owner = [...progress.own].find(([, file]) => file === name)?.[0]
   const body = {
     started: job?.startedAt == null ? at : job.startedAt / 1000,
     ...(job?.pid == null ? {} : { pid: job.pid }),
+    ...(job?.ratio == null ? {} : { ratio: job.ratio }),
     ...asked.body,
     ...(guesses.length === 0 ? {} : { guesses }),
     ...(isEnd ? { ended: job?.endedAt == null ? at : job.endedAt / 1000 } : {}),
-  }
-  if (asked.task !== '') {
-    for (const [task, file] of progress.own) if (file === name) progress.own.delete(task)
-    progress.own.set(asked.task, name)
+    // Kept in the file so a reload of the plugin finds the task's bar again.
+    ...(owner === undefined || isEnd ? {} : { task: owner, session }),
   }
   await $.fs.write(`${dir}/${name}`, JSON.stringify(body))
   await sweep($, dir, now)
@@ -395,6 +421,21 @@ async function sweep($: EngineInterface, dir: string, now: number): Promise<void
     if (f.kind !== 'file' || !f.name.startsWith(OURS) || now - f.mtimeMs < HIDE_MS) continue
     const job = readJob(f.name, await $.fs.read(`${dir}/${f.name}`).catch(() => ''), f.mtimeMs)
     if (job && !isShown(job, timeLeft(job, undefined, now), now)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
+  }
+}
+
+/** Takes back into `progress.own` the task bars on disk that `isMine` picks: a reload of the plugin empties the map. */
+async function restore($: EngineInterface, isMine: (v: Record<string, unknown>) => boolean): Promise<void> {
+  const dir = await folder($)
+  if (dir === null || !(await $.fs.exists(dir))) return
+  for (const f of await $.fs.list(dir)) {
+    if (f.kind !== 'file' || !f.name.startsWith(OURS) || f.size > BYTES_MAX) continue
+    try {
+      const v = JSON.parse(await $.fs.read(`${dir}/${f.name}`)) as Record<string, unknown>
+      if (typeof v.task === 'string' && isMine(v)) progress.own.set(v.task, f.name)
+    } catch {
+      // A file that is gone or not whole JSON names no task.
+    }
   }
 }
 
@@ -432,6 +473,7 @@ export function endedTask(text: string): { task: string; state: State } | null {
 
 async function endTask($: EngineInterface, state: State, task: string): Promise<void> {
   try {
+    if (!progress.own.has(task)) await restore($, v => v.task === task)
     if (!progress.own.has(task)) return
     await endJob($, state, task)
     void refreshProgress($)
@@ -467,6 +509,8 @@ export async function startProgress($: EngineInterface): Promise<void> {
       required: ['title'],
     },
   })
+  const session = await $.session.id()
+  await restore($, v => v.session === session).catch(err => $.ui.log(`nudgewhen progress: ${logText(err)}`, { to: 'debug' }))
 }
 
 /** Drops the bars and ends those of this session's background tasks, which end with it; register.ts calls it from its session.end hook. */
@@ -483,7 +527,7 @@ const RANK = { live: 0, failed: 0, quiet: 1, done: 2 } as const
 const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
 
 export function registerProgress(on: On, options: PluginOptions): void {
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map(), names: new Map() })
   if (!progress.isOn) return
 
   on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => ({
