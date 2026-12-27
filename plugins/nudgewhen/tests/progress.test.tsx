@@ -52,6 +52,24 @@ test('time left comes from the job, else from its pace, which falls while it sta
   expect(nextPace(job({ ratio: 0.1 }), first, NOW)?.ratio).toBe(0.1)
 })
 
+test('with no pace yet, the first progress sets it whole', () => {
+  // A job at one percent a minute, read 15 seconds after each write.
+  for (const [startedAt, from] of [
+    [null, 0],
+    [null, 0.5],
+    [NOW, 0],
+  ] as const) {
+    const at = (ratio: number, writtenAt: number) => job({ startedAt, ratio, writtenAt })
+    let pace = nextPace(at(from, NOW), undefined, NOW + 15_000)
+    pace = nextPace(at(from, NOW), pace, NOW + 30_000)
+    const moved = at(from + 0.01, NOW + MINUTE)
+    pace = nextPace(moved, pace, NOW + MINUTE + 15_000)
+    const minutes = (timeLeft(moved, pace, NOW + MINUTE) ?? 0) / MINUTE
+    const expected = startedAt === null ? (0.99 - from) * 100 : 0.99 * 125
+    expect(Math.round(minutes)).toBe(Math.round(expected))
+  }
+})
+
 test('only long jobs show, and finished ones leave', () => {
   const startedAt = NOW - 2 * MINUTE
   const late = NOW - 11 * MINUTE
@@ -76,6 +94,8 @@ test('row says what each state means', () => {
   expect(says(job({ state: 'waiting', ratio: 0, note: 'after the check' }), null)).toEqual(['0%', 'after the check', 'waiting', 'quiet'])
   expect(says(job({ state: 'done' }), null)).toEqual(['100%', '', 'done', 'done'])
   expect(says(job({ state: 'failed' }), null)).toEqual(['50%', '', 'failed', 'failed'])
+  expect(says(job({ state: 'failed', ratio: null, note: 'disk full' }), null)).toEqual(['', 'disk full', 'failed', 'failed'])
+  expect(says(job({ ratio: null, note: 'mounting', writtenAt: NOW - 12 * MINUTE }), null)).toEqual(['', 'mounting', 'no news 12m', 'quiet'])
 })
 
 test('a job that is moving comes before one that is over', () => {
@@ -117,6 +137,7 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   on('fs.read', (_, e) => ({ value: files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }))
   on('session.id', () => ({ value: 'session-a' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId, resume: e.resume }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -141,6 +162,17 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
     const none = await $.ui.mount(site(small))
     expect((await none.find({ type: 'Text' }))?.text).toBe('engine')
     await none.unmount()
+  }
+
+  // A /clear or a resume keeps the process running with no session.start, so the folder is still read.
+  for (const reason of ['clear', 'resume'] as const) {
+    await $.session.end({ reason, sessionId: 'session-a', resume: { id: 'session-a' } })
+    files = { 'd.json': JSON.stringify({ title: `Build after ${reason}`, state: 'failed' }) }
+    await clock.advance(15_000)
+    const after = await $.ui.mount(site())
+    expect((await after.find({ type: 'Text', text: /Build after/ }))?.text).toBe(`Build after ${reason}`)
+    expect(await after.find({ type: 'Text', text: /working/ })).toBeUndefined()
+    await after.unmount()
   }
 
   files = {}

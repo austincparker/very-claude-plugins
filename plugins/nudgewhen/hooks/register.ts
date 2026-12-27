@@ -39,7 +39,7 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
-import { endProgress, refreshProgress, registerProgress } from './progress'
+import { endProgress, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -1219,13 +1219,10 @@ export const register: Register = (on, options) => {
       await $.store.set('lastInput', await $.clock.now())
       void sweepStale($).catch(() => undefined)
       state.stop?.()
-      const timer = $.clock.every(TICK_MS, () => {
-        void track(tick($))
-        void track(refreshProgress($))
-      })
+      const timer = $.clock.every(TICK_MS, () => void track(tick($)))
       state.stop = () => timer.cancel()
       void track(tick($))
-      void track(refreshProgress($))
+      startProgress($, TICK_MS)
       if (e.surface === null || e.surface === 'terminal') void applyTitles($).catch(() => undefined)
     }
     return next(e)
@@ -1257,7 +1254,7 @@ export const register: Register = (on, options) => {
     state.fileBody = undefined
     state.fileAt = 0
     endGoal()
-    endProgress()
+    endProgress(e.reason)
     await endIdle($).catch(() => undefined)
     return next(e)
   })

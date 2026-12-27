@@ -51,6 +51,7 @@ const progress = {
   isOn: false,
   isReading: false,
   isEnded: false,
+  stop: undefined as (() => void) | undefined,
   rows: [] as Row[],
   drawn: '',
   paces: new Map<string, Pace>(),
@@ -92,11 +93,20 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
  * The pace after a reading at `now`. The first one is the average since the job started; each later one
  * fades the past over ten minutes, or over a quarter of a longer job's age, so a job that reports in
  * large steps keeps a steady estimate. With no progress the pace falls and the time left grows.
+ * With no pace yet, the first progress sets it whole, timed by the file's writes.
  */
 export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | undefined {
   if (job.state !== 'running' || job.ratio === null) return undefined
   const age = job.startedAt === null ? 0 : now - job.startedAt
-  if (last === undefined || job.ratio < last.ratio) return { ratio: job.ratio, at: now, perMs: age > 0 ? job.ratio / age : 0 }
+  if (last === undefined || job.ratio < last.ratio) {
+    const perMs = age > 0 ? job.ratio / age : 0
+    return { ratio: job.ratio, at: perMs > 0 ? now : job.writtenAt, perMs }
+  }
+  if (last.perMs === 0) {
+    const since = job.writtenAt - last.at
+    if (job.ratio === last.ratio || since <= 0) return last
+    return { ratio: job.ratio, at: now, perMs: age > 0 ? job.ratio / age : (job.ratio - last.ratio) / since }
+  }
   const dt = now - last.at
   if (dt <= 0) return last
   const keep = Math.exp(-dt / Math.max(LONG_MS, age / 4))
@@ -134,11 +144,12 @@ export function row(job: Job, left: number | null, now: number): Row {
   const { id, title, ratio, note } = job
   const base = { id, title, ratio, note: '', percent: ratio === null ? '' : `${Math.floor(ratio * 100)}%` }
   if (job.state === 'done') return { ...base, ratio: 1, percent: '100%', right: 'done', tone: 'done' }
-  if (job.state === 'failed') return { ...base, right: 'failed', tone: 'failed' }
+  const unmeasured = ratio === null ? note : ''
+  if (job.state === 'failed') return { ...base, note: unmeasured, right: 'failed', tone: 'failed' }
   if (job.state !== 'running') return { ...base, note: ratio ? '' : note, right: job.state, tone: 'quiet' }
   const quiet = now - job.writtenAt
-  if (quiet >= STALE_MS) return { ...base, right: `no news ${roughly(quiet)}`, tone: 'quiet' }
-  return { ...base, note: ratio === null ? note : '', right: left === null ? '' : `${roughly(left)} left`, tone: 'live' }
+  if (quiet >= STALE_MS) return { ...base, note: unmeasured, right: `no news ${roughly(quiet)}`, tone: 'quiet' }
+  return { ...base, note: unmeasured, right: left === null ? '' : `${roughly(left)} left`, tone: 'live' }
 }
 
 const EIGHTHS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'] as const
@@ -177,8 +188,8 @@ async function readJobs($: EngineInterface): Promise<Job[]> {
   return jobs.filter((j): j is Job => j !== null).sort((a, b) => from(a) - from(b) || (a.id < b.id ? -1 : 1))
 }
 
-/** Reads the progress files and redraws the box when a bar changed; register.ts calls it on its timer. */
-export async function refreshProgress($: EngineInterface): Promise<void> {
+/** Reads the progress files and redraws the box when a bar changed. */
+async function refreshProgress($: EngineInterface): Promise<void> {
   if (!progress.isOn || progress.isReading) return
   progress.isReading = true
   try {
@@ -207,9 +218,24 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
   }
 }
 
-/** Drops the bars; register.ts calls it from its session.end hook. */
-export function endProgress(): void {
-  Object.assign(progress, { isEnded: true, rows: [], drawn: '', paces: new Map() })
+/** Reads the folder now and every `everyMs`; register.ts calls it from its session.start hook. */
+export function startProgress($: EngineInterface, everyMs: number): void {
+  if (!progress.isOn) return
+  progress.stop?.()
+  progress.isEnded = false
+  const timer = $.clock.every(everyMs, () => void refreshProgress($))
+  progress.stop = () => timer.cancel()
+  void refreshProgress($)
+}
+
+/**
+ * Stops reading and drops the bars; register.ts calls it from its session.end hook. After a `clear` or
+ * a `resume` the process goes on with no session.start, so the bars keep running.
+ */
+export function endProgress(reason: string): void {
+  if (reason === 'clear' || reason === 'resume') return
+  progress.stop?.()
+  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', paces: new Map() })
 }
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
@@ -219,7 +245,8 @@ const RANK = { live: 0, failed: 0, quiet: 1, done: 2 } as const
 const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
 
 export function registerProgress(on: On, options: PluginOptions): void {
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', paces: new Map() })
+  progress.stop?.()
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', paces: new Map() })
   if (!progress.isOn) return
 
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
@@ -260,7 +287,7 @@ export function registerProgress(on: On, options: PluginOptions): void {
                 <Box justifyContent="space-between" gap={1}>
                   {r.note !== '' || r.ratio === null ? (
                     <Text dimColor wrap="truncate">
-                      {r.note || 'working'}
+                      {r.note || (r.tone === 'live' ? 'working' : ' ')}
                     </Text>
                   ) : (
                     <Box flexShrink={0}>
