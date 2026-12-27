@@ -5,7 +5,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 - **Break nudges.** The status line counts how long you've been at the keyboard and says `stand up` at twice your limit. Launching an agent after a long sit pops a toast: the agent has this, go walk.
 - **Bedtime.** Past your bedtime the status line says it's time to wrap up.
 - **Your own nudges.** `/nudge in 20m check the deploy`, or ask Claude: "remind me at 5pm to send the invoice." Due nudges show as a toast, in the status line and as a terminal notification (a desktop banner in terminals that send one).
-- **Progress bars.** A job of ten minutes or more shows a bar, the percent done and the time left in a small box above the prompt. On by default; a job reports by writing a small file, and Claude can do that for the long jobs it starts.
+- **Progress bars.** A job of ten minutes or more shows a bar, the percent done and the time left in a small box above the prompt. On by default; Claude gives its best guess when it starts a long job, and the bar counts down by itself until the job ends.
 - **Idle nudge.** A session left holding background work can ask itself whether it needs to stay open, and hand off what a script can finish. Off by default.
 
 ## Install
@@ -40,14 +40,18 @@ A backup, a build or a download that takes ten minutes or more can show a bar in
 
 ```text
 ╭──────────────────────────────────────╮
-│ Photo backup                     42% │
+│ Photo backup                    ~42% │
 │ ████████▍░░░░░░░░░░░     2h 10m left │
 ╰──────────────────────────────────────╯
 ```
 
-A job reports by writing one small JSON file, `<name>.json`, to `~/.claude/nudgewhen/progress/` (or `$CLAUDE_CONFIG_DIR/nudgewhen/progress/`), and writing it again as it moves, at least once every few minutes. nudgewhen reads the folder every 15 seconds in each open session. It runs no command for the bars, and nothing in the files leaves your machine.
+When Claude starts a long job it calls the `set_progress` tool with its best estimate of the minutes left. The bar then counts down and fills by itself; Claude calls again only when the estimate changes. A `~` marks a percent that comes from the clock and not from the job. When the job runs past the estimate, the bar holds at 99% and says `25m over`.
 
-Claude knows the format, through the `progress-bar` skill: ask for "a progress bar for the backup", or let it add one when it starts a long job.
+The bar ends when the job does: Claude passes the background task's id, or the process id of a job that outlives the session. Ask for one yourself with "a progress bar for the backup, about two hours".
+
+### A file of its own
+
+A job that can measure itself can give an exact bar. It writes one small JSON file, `<name>.json`, to `~/.claude/nudgewhen/progress/` (or `$CLAUDE_CONFIG_DIR/nudgewhen/progress/`), and writes it again as it moves. `set_progress` keeps its bars in the same folder. nudgewhen reads the folder every 15 seconds in each open session, and nothing in the files leaves your machine. When a file names a `pid`, it runs `ps` to see whether that process is still there.
 
 ```sh
 d=~/.claude/nudgewhen/progress; mkdir -p "$d"
@@ -58,15 +62,17 @@ printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.ph
 | Field | Meaning |
 | --- | --- |
 | `title` | the job's name; required |
-| `state` | `running` (the default), `waiting`, `paused`, `done` or `failed` |
+| `state` | `running` (the default), `waiting`, `paused`, `done`, `failed` or `stopped` |
 | `ratio` | how much is done, from 0 to 1; leave it out when nobody knows |
-| `eta_s` | seconds left, when the job has its own estimate |
+| `eta_s` | seconds left, a best guess included; the bar counts down from it |
 | `started` | when it started, in seconds since 1970 |
-| `note` | a few words, shown in place of the bar while there is no `ratio` |
+| `pid` | the job's process id; once it is gone, the bar says `stopped` |
+| `note` | a few words, shown in place of the bar while there is neither a `ratio` nor an `eta_s` |
 
 - **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box, unless it fails or its length is not known yet.
-- **No news:** when a running job's file has not been written for five minutes, the bar says `no news 12m` and drops the time left. A day after its last write the job leaves the box.
-- **Finished:** `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the files; remove yours when you are finished with it.
+- **No news:** when a running job with no `eta_s` has not written its file for five minutes, the bar says `no news 12m` and drops the time left. A job leaves the box a day after its last write, or a day after its estimate ran out.
+- **Finished:** `done` and `stopped` stay for ten minutes and `failed` for an hour. nudgewhen removes the files `set_progress` made a day later; a job's own file is the job's to remove.
+- **How good the guess was:** the files `set_progress` makes keep each estimate with its time (`guesses`) and when the job ended (`ended`), and Claude is told both when it ends a job.
 - **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, while the band above the prompt is collapsed, and in screen reader mode. It covers the transcript beneath it.
 - As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. A file over 4 KB is skipped.
 
@@ -88,7 +94,7 @@ Install asks for these; change them later in `/config`. **Nudge sessions when id
 | Ghostty titles (`titles`) | on | `on` sets the Ghostty tab and window titles at session start (only when a role, a set or a stored title exists); `off` leaves them alone |
 | Status line segments (`status_segments`) | `sit,bed,hosted` | what the status line shows, in order |
 | Nudge sessions when idle? (`idle_nudge`) | off | run the idle check when a session sits idle holding background work |
-| Progress bars (`progress_bars`) | on | show a bar above the prompt, at the right, for each long job that writes a progress file; see Progress bars |
+| Progress bars (`progress_bars`) | on | show a bar above the prompt, at the right, for each long job; see Progress bars |
 | Status line (`status_line`) | off | `off`, `wrap` or `only`; see Status line replacement |
 
 An invalid time, range or day list falls back to its default and a toast says so once. Empty means always (work hours, work days) or none (quiet hours). Times are 24-hour and local; ranges may cross midnight.

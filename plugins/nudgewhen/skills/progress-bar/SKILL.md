@@ -5,46 +5,58 @@ description: This skill should be used when asked for a "progress bar", "show th
 
 # Progress bar
 
-nudgewhen draws a bar above the prompt for each job that keeps a small JSON file up to date. The job writes the file itself, so the bar keeps moving in every open session, and after this one closes.
+nudgewhen draws a bar above the prompt, in every open session, for each long job. Give it an estimate once: the bar counts down by itself until there is a new estimate or the job ends.
 
-## 1. Find a real measure
+## 1. Start the job, then set the bar
 
-Look for a number the job already gives: bytes copied of the total, files done of the count, tests run of the total, a percent in its own output. Never invent one. With no measure, leave `ratio` out and say what is happening in `note`.
+Call nudgewhen's `set_progress` tool right after the job starts:
 
-## 2. Write the file from the job
+- `title`: the job's name. The same title moves the same bar.
+- `minutes_left`: your best estimate. A rough guess is fine; the bar marks it with `~`.
+- `task_id` for a background task of this session, or `pid` for a detached process that outlives it. The bar then ends when the job does. Give the pid of the process that does the work, not of a launcher that exits.
 
-Put this in the script that runs the job, and call `report` as it moves, at least once every few minutes. After five minutes without a write the bar says `no news`.
+Base the estimate on what is known: how long the last run took, the size over the speed, the first few items timed.
+
+## 2. Correct it when it is wrong
+
+Call again with the same `title` when something shows that the estimate is off: a log line, a finished step, a bar that says `over`. Never poll a job only to refresh its bar. Pass `percent` only when the job itself says it.
+
+## 3. End it
+
+With a `task_id` or a `pid` there is nothing to do for a job that ran to its end. A process that is gone shows as `stopped`, since only the job knows whether it worked: when you know, call with `state` set to `done` or `failed`. With neither id, always make that call.
+
+## A job that can measure itself
+
+A script of yours that knows its own numbers can keep an exact bar by writing a file, with no calls from you. Never invent a number.
 
 ```sh
 d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/nudgewhen/progress"; mkdir -p "$d"
 started=$(date +%s)
 report() { # <state> <ratio>
-  printf '{"title":"Photo backup","state":"%s","ratio":%s,"started":%s}' "$1" "$2" "$started" > "$d/.photos.tmp" && mv "$d/.photos.tmp" "$d/photos.json"
+  printf '{"title":"Photo backup","state":"%s","ratio":%s,"started":%s,"pid":%s}' "$1" "$2" "$started" "$$" > "$d/.photos.tmp" && mv "$d/.photos.tmp" "$d/photos.json"
 }
 report running 0
 ```
 
-- One file for each job, named for it: `<name>.json`, under 4 KB. Write a dotfile and rename it, so no session reads half a file.
-- A job that cannot report for itself gets a small loop beside it that reads its log or its output size, and ends when the job does.
+- One file for each job, `<name>.json`, under 4 KB. Write a dotfile and rename it, so no session reads half a file.
+- Call `report` at least once every few minutes. After five minutes without a write, a file with no `eta_s` says `no news`.
+- Write `done` or `failed` on every way out of the script.
 
 | Field | Meaning |
 | --- | --- |
 | `title` | the job's name, up to 60 characters; required |
-| `state` | `running` (the default), `waiting`, `paused`, `done` or `failed` |
+| `state` | `running` (the default), `waiting`, `paused`, `done`, `failed` or `stopped` |
 | `ratio` | how much is done, from 0 to 1 |
-| `eta_s` | seconds left, only when the job has its own estimate; without it the time left comes from the job's speed |
+| `eta_s` | seconds left; without it the time left comes from the job's speed |
 | `started` | when it started, in seconds since 1970 |
-| `note` | a few words, shown in place of the bar while there is no `ratio` |
+| `pid` | the job's process id |
+| `note` | a few words, shown in place of the bar while there is neither a `ratio` nor an `eta_s` |
 
-## 3. End it
+## When no bar shows
 
-Write `done` when the job succeeds and `failed` when it does not, on every way out of the script. `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the file, so the job may remove its own once it is over.
-
-## 4. Check it
-
-Read the file back once and confirm that it parses and that its numbers move. The bar shows within 15 seconds. When it does not, say which of these is why:
+The bar shows within 15 seconds. When it does not, say which of these is why:
 
 - the job is shorter than ten minutes in all
-- the `progress_bars` setting is off
+- the `progress_bars` setting is off, and then there is no `set_progress` tool either
 - Claude Code is older than v2.1.331, or is not in its fullscreen layout or the desktop app's Code tab
 - the window has no room for the box, or the band above the prompt is collapsed

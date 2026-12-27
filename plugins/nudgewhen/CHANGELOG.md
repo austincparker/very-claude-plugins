@@ -4,8 +4,10 @@
 
 ### Added
 
-- Progress bars: a box at the right, raised above the prompt, with a bar, the percent and the time left for each job of ten minutes or more that writes a file to `~/.claude/nudgewhen/progress/`. The `progress_bars` setting turns it off. The box needs Claude Code v2.1.331 or later.
-- A `progress-bar` skill, so Claude can report a long job it starts, or one you ask it to show.
+- Progress bars: a box at the right, raised above the prompt, with a bar, the percent and the time left for each job of ten minutes or more. The `progress_bars` setting turns it off. The box needs Claude Code v2.1.331 or later.
+- A `set_progress` tool: Claude gives its best estimate for a long job it starts, and the bar counts down by itself until there is a new estimate or the job ends.
+- A job that can measure itself can write its own file to `~/.claude/nudgewhen/progress/` for an exact bar.
+- A `progress-bar` skill, so Claude can show a long job it starts, or one you ask it to show.
 
 ## [0.8.0]
 
