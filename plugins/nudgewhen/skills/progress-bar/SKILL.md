@@ -40,6 +40,7 @@ report running 0
 
 - One file for each job, `<name>.json`, under 4 KB. Write a dotfile and rename it, so no session reads half a file.
 - Call `report` at least once every few minutes. After five minutes without a write, a file with no `eta_s` says `no news`.
+- The countdown runs from the last write, so work `eta_s` out again at each one, as the estimate less the time since `started`. The same number written twice restarts the countdown.
 - Write `done` or `failed` on every way out of the script.
 
 | Field | Meaning |
@@ -47,7 +48,7 @@ report running 0
 | `title` | the job's name, up to 60 characters; required |
 | `state` | `running` (the default), `waiting`, `paused`, `done`, `failed` or `stopped` |
 | `ratio` | how much is done, from 0 to 1 |
-| `eta_s` | seconds left; without it the time left comes from the job's speed |
+| `eta_s` | seconds left at the time of this write; without it the time left comes from the job's speed |
 | `started` | when it started, in seconds since 1970 |
 | `pid` | the job's process id |
 | `note` | a few words, shown in place of the bar while there is neither a `ratio` nor an `eta_s` |
