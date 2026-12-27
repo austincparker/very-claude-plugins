@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bar, byNeed, checkProgress, doneBy, endedTask, fileFor, isShown, nextPace, progressDir, readJob, roughly, row, timeLeft } from '../hooks/progress'
+import { bar, byNeed, checkProgress, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
 import type { Job } from '../hooks/progress'
 import { MINUTE } from '../hooks/schedule'
 
@@ -173,12 +173,6 @@ test('a job that is moving comes before one that is over', () => {
 
 test('roughly rounds to what an estimate can claim', () => {
   expect([20_000, 90_000, 134 * MINUTE, 659 * MINUTE].map(roughly)).toEqual(['<1m', '2m', '2h 10m', '11h'])
-})
-
-test('progressDir follows the config folder', () => {
-  expect(progressDir('/c', '/h')).toBe('/c/nudgewhen/progress')
-  expect(progressDir(undefined, '/h')).toBe('/h/.claude/nudgewhen/progress')
-  expect(progressDir(undefined, undefined)).toBe(null)
 })
 
 const site = (props: { floatRows?: number; floatColumns?: number } = {}) =>

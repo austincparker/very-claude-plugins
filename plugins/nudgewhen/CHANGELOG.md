@@ -9,6 +9,10 @@
 - A job that can measure itself can write its own file to `~/.claude/nudgewhen/progress/` for an exact bar.
 - A `progress-bar` skill, so Claude can show a long job it starts, or one you ask it to show.
 
+### Fixed
+
+- Nudges and the status line keep running after `/clear` and `/resume`.
+
 ## [0.8.0]
 
 ### Fixed

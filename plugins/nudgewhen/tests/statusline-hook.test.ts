@@ -206,6 +206,7 @@ test('the segment file is the header, the list, then one tab row per segment wit
 test('the state dir is under CLAUDE_CONFIG_DIR, else HOME, else none', () => {
   expect(stateDir('/cfg', '/h')).toBe('/cfg/nudgewhen/status')
   expect(stateDir('', '/h')).toBe('/h/.claude/nudgewhen/status')
+  expect(stateDir(undefined, '/h', 'progress')).toBe('/h/.claude/nudgewhen/progress')
   expect(stateDir(undefined, undefined)).toBe(null)
 })
 

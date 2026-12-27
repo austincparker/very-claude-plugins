@@ -1,7 +1,9 @@
 import type { EngineInterface, On, PluginOptions } from 'claude-code'
 
-import { logText } from './cloud'
+import { clean, logText } from './cloud'
 import { MINUTE, span } from './schedule'
+import { num } from './sitting'
+import { stateDir } from './statusline'
 
 /** A job shows when the whole of it, time spent and time left, is at least this. */
 export const LONG_MS = 10 * MINUTE
@@ -65,7 +67,6 @@ const progress = {
   isOn: false,
   isReading: false,
   isEnded: false,
-  stop: undefined as (() => void) | undefined,
   rows: [] as Row[],
   drawn: '',
   jobs: new Map<string, Job>(),
@@ -78,10 +79,7 @@ const progress = {
   own: new Map<string, string>(),
 }
 
-const oneLine = (v: unknown, max: number) =>
-  typeof v === 'string' ? [...v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim()].slice(0, max).join('') : ''
-
-const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? clean(v, max) : '')
 
 /**
  * The job a progress file describes; null when it is not one, undefined when the text is not whole JSON, as
@@ -98,13 +96,13 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
   const title = oneLine(v.title, TITLE_MAX)
   const state = v.state === undefined ? 'running' : STATES.find(s => s === v.state)
   if (title === '' || state === undefined) return null
-  const ratio = finite(v.ratio)
-  const eta = finite(v.eta_s)
-  const started = finite(v.started)
-  const pid = finite(v.pid)
-  const ended = finite(v.ended)
+  const ratio = num(v.ratio)
+  const eta = num(v.eta_s)
+  const started = num(v.started)
+  const pid = num(v.pid)
+  const ended = num(v.ended)
   const guesses = (Array.isArray(v.guesses) ? v.guesses : []).filter(
-    (g): g is [number, number] => Array.isArray(g) && g.length === 2 && g.every(n => finite(n) !== null),
+    (g): g is [number, number] => Array.isArray(g) && g.length === 2 && g.every(n => num(n) !== null),
   )
   return {
     id,
@@ -218,15 +216,10 @@ export function bar(ratio: number, width: number): [string, string] {
   return [filled, '░'.repeat(width - Math.ceil(eighths / 8))]
 }
 
-/** The folder jobs write their progress files to; null when neither variable is set. */
-export function progressDir(cfg: string | undefined, home: string | undefined): string | null {
-  if (cfg) return `${cfg}/nudgewhen/progress`
-  return home ? `${home}/.claude/nudgewhen/progress` : null
-}
-
+/** The folder jobs write their progress files to; null when there is no home folder. */
 async function folder($: EngineInterface): Promise<string | null> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
-  return progressDir(cfg, await $.env.get('HOME').catch(() => undefined))
+  return stateDir(cfg, await $.env.get('HOME').catch(() => undefined), 'progress')
 }
 
 /** The process ids in `pids` that are gone; none when `ps` cannot say. */
@@ -262,8 +255,8 @@ async function readJobs($: EngineInterface): Promise<Job[]> {
   return jobs.filter((j): j is Job => j !== null).sort((a, b) => from(a) - from(b) || (a.id < b.id ? -1 : 1))
 }
 
-/** Reads the progress files and redraws the box when a bar changed. */
-async function refreshProgress($: EngineInterface): Promise<void> {
+/** Reads the progress files and redraws the box when a bar changed; register.ts calls it on every tick. */
+export async function refreshProgress($: EngineInterface): Promise<void> {
   if (!progress.isOn || progress.isReading) return
   progress.isReading = true
   try {
@@ -330,12 +323,12 @@ export function checkProgress(input: Record<string, unknown>): Asked | { refusal
   if (title === '') return { refusal: 'Pass `title`: the name of the job. No bar was set.' }
   const state = input.state === undefined ? 'running' : STATES.find(s => s === input.state)
   if (state === undefined) return { refusal: `\`state\` is one of ${STATES.join(', ')}. No bar was set.` }
-  const minutes = finite(input.minutes_left)
+  const minutes = num(input.minutes_left)
   if (state === 'running' && (minutes === null || minutes < 0)) {
     return { refusal: 'Pass `minutes_left`: your best estimate of the minutes the job still needs. No bar was set.' }
   }
-  const percent = finite(input.percent)
-  const pid = finite(input.pid)
+  const percent = num(input.percent)
+  const pid = num(input.pid)
   return {
     title,
     task: oneLine(input.task_id, NOTE_MAX),
@@ -454,9 +447,10 @@ export async function noteTask($: EngineInterface, kind: string | undefined, tex
   if (ended !== null) await endTask($, ended.state, ended.task)
 }
 
-/** Adds the `set_progress` tool, then reads the folder now and every `everyMs`; register.ts calls it from its session.start hook. */
-export async function startProgress($: EngineInterface, everyMs: number): Promise<void> {
+/** Adds the `set_progress` tool; register.ts calls it from its session.start hook. */
+export async function startProgress($: EngineInterface): Promise<void> {
   if (!progress.isOn) return
+  progress.isEnded = false
   await $.tool.register({
     name: 'set_progress',
     description: TOOL_DESCRIPTION,
@@ -473,22 +467,12 @@ export async function startProgress($: EngineInterface, everyMs: number): Promis
       required: ['title'],
     },
   })
-  progress.stop?.()
-  progress.isEnded = false
-  const timer = $.clock.every(everyMs, () => void refreshProgress($))
-  progress.stop = () => timer.cancel()
-  void refreshProgress($)
 }
 
-/**
- * Stops reading, drops the bars and ends those of this session's background tasks, which end with it; register.ts
- * calls it from its session.end hook. After a `clear` or a `resume` the process goes on with no session.start,
- * so the bars keep running.
- */
-export async function endProgress($: EngineInterface, reason: string): Promise<void> {
-  if (!progress.isOn || reason === 'clear' || reason === 'resume') return
-  progress.stop?.()
-  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map() })
+/** Drops the bars and ends those of this session's background tasks, which end with it; register.ts calls it from its session.end hook. */
+export async function endProgress($: EngineInterface): Promise<void> {
+  if (!progress.isOn) return
+  Object.assign(progress, { isEnded: true, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map() })
   await Promise.allSettled([...progress.own.keys()].map(task => endJob($, 'stopped', task)))
 }
 
@@ -499,8 +483,7 @@ const RANK = { live: 0, failed: 0, quiet: 1, done: 2 } as const
 const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
 
 export function registerProgress(on: On, options: PluginOptions): void {
-  progress.stop?.()
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map() })
   if (!progress.isOn) return
 
   on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => ({

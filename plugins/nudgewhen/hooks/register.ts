@@ -39,7 +39,7 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
-import { endProgress, noteTask, registerProgress, startProgress } from './progress'
+import { endProgress, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -661,6 +661,9 @@ async function tick($: EngineInterface) {
   state.isBusy = true
   const stop = state.stop
   try {
+    void refreshProgress($)
+    // A /clear or a /resume gives the running process a new session, with no session.start.
+    state.sessionId = await $.session.id()
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
@@ -1221,15 +1224,21 @@ export const register: Register = (on, options) => {
       state.stop?.()
       const timer = $.clock.every(TICK_MS, () => void track(tick($)))
       state.stop = () => timer.cancel()
+      await startProgress($)
       void track(tick($))
-      await startProgress($, TICK_MS)
       if (e.surface === null || e.surface === 'terminal') void applyTitles($).catch(() => undefined)
     }
     return next(e)
   })
 
   on('session.end', async ($, e, next) => {
-    await endProgress($, e.reason).catch(() => undefined)
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      // The process goes on with no session.start, so the timer and the bars go on too.
+      endGoal()
+      await endIdle($).catch(() => undefined)
+      return next(e)
+    }
+    await endProgress($).catch(() => undefined)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined

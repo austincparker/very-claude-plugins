@@ -75,6 +75,18 @@ test('/nudge sets a nudge that fires on time, then lists empty', async ($, on) =
   expect(shown.status).toBe(undefined)
 })
 
+for (const reason of ['clear', 'resume'] as const) {
+  test(`a nudge set before a ${reason} still fires`, async ($, on) => {
+    const { clock, shown } = world(on, localAt(12))
+    on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await nudge($, 'in 1m stretch')
+    await $.session.end({ reason, sessionId: 'session-a', resume: { id: 'session-a' } })
+    await clock.advance(75_000)
+    expect(shown.toasts).toEqual(['nudge: stretch'])
+  })
+}
+
 test('/nudge cancels by id and refuses an unknown one', async ($, on) => {
   world(on, localAt(12))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: false })
