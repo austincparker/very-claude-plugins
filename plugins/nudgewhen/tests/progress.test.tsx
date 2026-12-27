@@ -82,6 +82,9 @@ test('only long jobs show, and finished ones leave', () => {
   expect(isShown(job({ state: 'done', writtenAt: late }), null, NOW)).toBe(false)
   expect(isShown(job({ state: 'failed', writtenAt: late }), null, NOW)).toBe(true)
   expect(isShown(job({ writtenAt: NOW - 24 * HOUR }), null, NOW)).toBe(false)
+  // With no start of its own, time spent counts from when the job was first seen.
+  expect(isShown(job({ startedAt: null }), 9 * MINUTE, NOW)).toBe(false)
+  expect(isShown(job({ startedAt: null }), 9 * MINUTE, NOW, NOW - HOUR)).toBe(true)
 })
 
 test('row says what each state means', () => {
@@ -192,6 +195,12 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   expect((await many.find({ type: 'Text', text: /more/ }))?.text).toBe('+3 more')
   await many.unmount()
 
+  // Four rows hold one job and the border, with none to spare for the count of the others.
+  const tight = await $.ui.mount(site({ floatRows: 4 }))
+  expect(await tight.find({ type: 'Text', text: /Job 1/ })).toBeDefined()
+  expect(await tight.find({ type: 'Text', text: /Job 2|more/ })).toBeUndefined()
+  await tight.unmount()
+
   for (const small of [{ floatRows: 3 }, { floatColumns: 39 }]) {
     const none = await $.ui.mount(site(small))
     expect((await none.find({ type: 'Text' }))?.text).toBe('engine')
@@ -214,6 +223,15 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   const empty = await $.ui.mount(site())
   expect((await empty.find({ type: 'Text' }))?.text).toBe('engine')
   await empty.unmount()
+})
+
+test('a long job with no start keeps its bar to the end', async ($, on) => {
+  const { clock } = engine(on, { 'a.json': JSON.stringify({ title: 'Upload', eta_s: 3600 }) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(55 * MINUTE)
+  const ui = await $.ui.mount(site())
+  expect((await ui.find({ type: 'Text', text: /Upload/ }))?.text).toBe('Upload')
+  await ui.unmount()
 })
 
 test('progress_bars off draws nothing', { options: { progress_bars: false } }, async ($, on) => {

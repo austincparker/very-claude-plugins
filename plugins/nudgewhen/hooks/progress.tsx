@@ -56,6 +56,8 @@ const progress = {
   drawn: '',
   jobs: new Map<string, Job>(),
   paces: new Map<string, Pace>(),
+  /** When each unfinished job was first written, as far as this session has read. */
+  seen: new Map<string, number>(),
 }
 
 const oneLine = (v: unknown, max: number) =>
@@ -123,13 +125,16 @@ export function timeLeft(job: Job, pace: Pace | undefined, now: number): number 
   return ms < 100 * HIDE_MS ? ms : null
 }
 
-/** Whether the job belongs in the box: a long one, or one whose length nobody knows yet, until it has been over for a while. */
-export function isShown(job: Job, left: number | null, now: number): boolean {
+/**
+ * Whether the job belongs in the box: a long one, or one whose length nobody knows yet, until it has been over for a while.
+ * A running job with no start of its own counts its time spent from `seenAt`, its first write that was read.
+ */
+export function isShown(job: Job, left: number | null, now: number, seenAt = now): boolean {
   const quiet = now - job.writtenAt
   if (quiet >= HIDE_MS) return false
   if (job.state === 'failed') return quiet < FAILED_MS
   if (job.state === 'done') return quiet < DONE_MS && (job.startedAt === null || job.writtenAt - job.startedAt >= LONG_MS)
-  const spent = job.startedAt === null ? 0 : now - job.startedAt
+  const spent = now - (job.startedAt ?? seenAt)
   return left === null || spent + left >= LONG_MS
 }
 
@@ -200,14 +205,19 @@ async function refreshProgress($: EngineInterface): Promise<void> {
     const now = await $.clock.now()
     if (progress.isEnded) return
     const paces = new Map<string, Pace>()
+    const seen = new Map<string, number>()
     const rows: Row[] = []
     for (const job of jobs) {
+      const seenAt = progress.seen.get(job.id) ?? job.writtenAt
+      // A finished job's file name may be taken by the next job, which starts its own count.
+      if (job.state !== 'done' && job.state !== 'failed') seen.set(job.id, seenAt)
       const last = progress.paces.get(job.id)
       const pace = now - job.writtenAt >= STALE_MS ? last : nextPace(job, last, now)
       if (pace !== undefined) paces.set(job.id, pace)
       const left = timeLeft(job, pace, now)
-      if (isShown(job, left, now)) rows.push(row(job, left, now))
+      if (isShown(job, left, now, seenAt)) rows.push(row(job, left, now))
     }
+    progress.seen = seen
     progress.jobs = new Map(jobs.map(j => [j.id, j]))
     progress.paces = paces
     progress.rows = byNeed(rows)
@@ -239,7 +249,7 @@ export function startProgress($: EngineInterface, everyMs: number): void {
 export function endProgress(reason: string): void {
   if (reason === 'clear' || reason === 'resume') return
   progress.stop?.()
-  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map() })
+  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map() })
 }
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
@@ -250,19 +260,20 @@ const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 
 
 export function registerProgress(on: On, options: PluginOptions): void {
   progress.stop?.()
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map() })
   if (!progress.isOn) return
 
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
     const { floatRows, floatColumns } = e.props
     const { rows } = progress
-    // Two rows a job and two of border; when some are left out, one more for their count.
+    // Two rows a job and two of border; when some are left out, one more for their count,
+    // which gives way when only without it is there room for a job.
     const fits = (taken: number) => Math.min(JOBS_MAX, Math.floor((floatRows - taken) / 2))
-    const room = rows.length <= fits(2) ? rows.length : fits(3)
+    const room = rows.length <= fits(2) ? rows.length : fits(3) || fits(2)
     if (room < 1 || floatColumns < WIDTH) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const shown = rows.slice(0, room)
-    const more = rows.length - shown.length
+    const more = fits(3) > 0 ? rows.length - shown.length : 0
     const height = shown.length * 2 + 2 + (more > 0 ? 1 : 0)
     return (
       <Box width={0}>
