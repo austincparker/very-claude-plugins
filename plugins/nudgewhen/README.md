@@ -35,7 +35,7 @@ Claude gets a `nudge` tool that sets, lists and cancels nudges one at a time, so
 
 ## Progress bars
 
-A backup, a build or a download that takes ten minutes or more can show a bar in a small box above the prompt, at the right: its name, the percent done, the bar and the time left.
+A backup, a build or a download that takes ten minutes or more can show a bar in a small box at the right, raised as high above the prompt as Claude Code lets a plugin draw there: its name, the percent done, the bar and the time left.
 
 ```text
 ╭──────────────────────────────────────╮
@@ -63,7 +63,7 @@ printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.ph
 - **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box.
 - **No news:** when a running job's file has not been written for five minutes, the bar says `no news 12m` and drops the time left. A day after its last write the job leaves the box.
 - **Finished:** `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the files; remove yours when you are finished with it.
-- **Where it shows:** Claude Code's fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, and it covers the transcript beneath it.
+- **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, and it covers the transcript beneath it.
 - As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. A file over 4 KB is skipped.
 
 ## Settings
