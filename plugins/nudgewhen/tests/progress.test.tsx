@@ -220,8 +220,11 @@ function engine(on: On, files: Record<string, string>) {
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('tool.call', { tool: 'TaskStop' }, (_, e) => ({ result: { message: 'stopped', task_id: e.task_id ?? '', task_type: 'local_bash' } }))
   on('process.run', (_, e) => {
-    const stdout = e.argv[0] === 'ps' ? folder.alive.join('\n') : ''
-    return { value: { exitCode: stdout === '' ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const asked = e.argv[0] === 'ps' ? (e.argv.at(-1) ?? '').split(',').map(Number) : []
+    // As `ps` on macOS: one id past its range fails the whole call.
+    const stderr = asked.some(p => p > 99_999) ? 'ps: process id too large' : ''
+    const stdout = stderr === '' ? folder.alive.filter(p => asked.includes(p)).join('\n') : ''
+    return { value: { exitCode: stdout === '' ? 1 : 0, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
@@ -438,6 +441,11 @@ test('a bar keeps its percent and its file, and changes hands with its owner', a
   await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
   expect(saved(upload).state).toBe('running')
 
+  // A task takes it from the process, whose end then says nothing of the job.
+  await set({ title: 'Upload again', minutes_left: 60, task_id: 'b5' })
+  expect(saved(upload).pid).toBeUndefined()
+  expect(saved(upload).task).toBe('b5')
+
   await $.tool.call({ tool: 'TaskStop', task_id: 'b9' })
   expect(saved('claude-old.json').state).toBe('stopped')
 
@@ -500,6 +508,16 @@ test('a job whose process is gone stopped', async ($, on) => {
   const after = await $.ui.mount(site())
   expect((await after.find({ type: 'Text' }))?.text).toBe('engine')
   await after.unmount()
+})
+
+test('an id `ps` refuses leaves the other processes watched', async ($, on) => {
+  const file = (title: string, pid: number) => JSON.stringify({ title, eta_s: 3600, pid })
+  const { clock, folder } = engine(on, { 'claude-a.json': file('Upload', 4242), 'claude-b.json': file('Build', 9_999_999) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  const state = (name: string) => (JSON.parse(folder.files[name] ?? '{}') as { state?: string }).state
+  expect(state('claude-a.json')).toBe('stopped')
+  expect(state('claude-b.json')).toBeUndefined()
 })
 
 test('progress_bars off draws nothing', { options: { progress_bars: false } }, async ($, on) => {

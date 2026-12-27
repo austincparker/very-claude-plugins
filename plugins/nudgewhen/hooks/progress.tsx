@@ -232,8 +232,14 @@ async function folder($: EngineInterface): Promise<string | null> {
 async function gonePids($: EngineInterface, pids: readonly number[]): Promise<Set<number>> {
   if (pids.length === 0) return new Set()
   const r = await $.process.run(['ps', '-o', 'pid=', '-p', pids.join(',')], { timeoutMs: 5000 }).catch(() => null)
+  if (r === null) return new Set()
   // `ps` ends with 1 and prints nothing when none of them is running.
-  if (r === null || r.exitCode > 1 || r.stderr !== '') return new Set()
+  if (r.exitCode > 1 || r.stderr !== '') {
+    if (pids.length === 1) return new Set()
+    // One id `ps` refuses fails the whole call, so each is asked about alone.
+    const each = await Promise.all(pids.map(p => gonePids($, [p])))
+    return new Set(each.flatMap(gone => [...gone]))
+  }
   const alive = new Set(r.stdout.split(/\s+/).map(Number))
   return new Set(pids.filter(p => !alive.has(p)))
 }
@@ -389,6 +395,8 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const at = Math.round(now / 1000)
   const guesses = [...(job?.guesses ?? []), ...(asked.body.eta_s === undefined ? [] : [[at, asked.body.eta_s]])]
   if (guesses.length > GUESSES_MAX) guesses.splice(1, guesses.length - GUESSES_MAX)
+  // A task that takes the bar over does the job now, so the process that had it says nothing of its end.
+  const pid = asked.task === '' || progress.own.get(asked.task) === name ? job?.pid : null
   const isEnd = asked.body.state === 'done' || asked.body.state === 'failed' || asked.body.state === 'stopped'
   // A new owner, a task or a process, takes the bar from the task that had it; so does a new run.
   if (asked.task !== '' || 'pid' in asked.body || (last && isOver(last) && isRunning)) {
@@ -400,7 +408,7 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const held = job?.ratio == null || 'ratio' in asked.body ? null : doneBy(job, now)
   const body = {
     started: job?.startedAt == null ? at : job.startedAt / 1000,
-    ...(job?.pid == null ? {} : { pid: job.pid }),
+    ...(pid == null ? {} : { pid }),
     ...(held === null ? {} : { ratio: held.ratio, ...(held.isGuess ? { guessed: true } : {}) }),
     ...asked.body,
     ...(guesses.length === 0 ? {} : { guesses }),
