@@ -5,7 +5,7 @@ import { MINUTE, span } from './schedule'
 
 /** A job shows when the whole of it, time spent and time left, is at least this. */
 export const LONG_MS = 10 * MINUTE
-/** A running job whose file has not been written for this long says so in place of its time left. */
+/** A running job that gave no estimate, and whose file has not been written for this long, says so in place of its time left. */
 export const STALE_MS = 5 * MINUTE
 const DONE_MS = 10 * MINUTE
 const FAILED_MS = 60 * MINUTE
@@ -20,7 +20,13 @@ const WIDTH = 40
 const BAR = 20
 const JOBS_MAX = 5
 
-const STATES = ['running', 'waiting', 'paused', 'done', 'failed'] as const
+export const PROGRESS_TOOL = 'mcp__nudgewhen__set_progress'
+/** What the files `set_progress` writes start with. */
+const OURS = 'claude-'
+
+const GUESSES_MAX = 50
+
+const STATES = ['running', 'waiting', 'paused', 'done', 'failed', 'stopped'] as const
 type State = (typeof STATES)[number]
 
 export type Job = {
@@ -32,6 +38,11 @@ export type Job = {
   etaMs: number | null
   startedAt: number | null
   writtenAt: number
+  /** The process that does the job: once it is gone, so is the job. */
+  pid: number | null
+  /** Each estimate `set_progress` was given: when, and the seconds left it named. The first and the newest are kept. */
+  guesses: readonly (readonly [number, number])[]
+  endedAt: number | null
 }
 
 /**
@@ -61,6 +72,10 @@ const progress = {
   paces: new Map<string, Pace>(),
   /** When each unfinished job was first written, as far as this session has read. */
   seen: new Map<string, number>(),
+  /** When a job's process was first found gone. */
+  gone: new Map<string, number>(),
+  /** The file of each background task this session set a bar for. */
+  own: new Map<string, string>(),
 }
 
 const oneLine = (v: unknown, max: number) =>
@@ -86,6 +101,11 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
   const ratio = finite(v.ratio)
   const eta = finite(v.eta_s)
   const started = finite(v.started)
+  const pid = finite(v.pid)
+  const ended = finite(v.ended)
+  const guesses = (Array.isArray(v.guesses) ? v.guesses : []).filter(
+    (g): g is [number, number] => Array.isArray(g) && g.length === 2 && g.every(n => finite(n) !== null),
+  )
   return {
     id,
     title,
@@ -95,6 +115,9 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
     etaMs: eta === null || eta < 0 ? null : eta * 1000,
     startedAt: started === null || started <= 0 ? null : started * 1000,
     writtenAt,
+    pid: pid !== null && Number.isInteger(pid) && pid > 1 ? pid : null,
+    guesses,
+    endedAt: ended === null ? null : ended * 1000,
   }
 }
 
@@ -124,13 +147,32 @@ export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | 
   return { ratio: job.ratio, at: now, perMs: last.perMs * keep + ((job.ratio - last.ratio) / dt) * (1 - keep) }
 }
 
-/** Milliseconds left: the job's own estimate less the time since it was written, else from its pace; null when neither says. */
+const isOver = (job: Job) => job.state === 'done' || job.state === 'failed' || job.state === 'stopped'
+
+/**
+ * Milliseconds left: the estimate the job was given less the time since it was written, below zero once it
+ * runs over; else from its pace; null when neither says.
+ */
 export function timeLeft(job: Job, pace: Pace | undefined, now: number): number | null {
   if (job.state !== 'running') return null
-  if (job.etaMs !== null) return Math.max(0, job.etaMs - Math.max(0, now - job.writtenAt))
+  if (job.etaMs !== null) return job.etaMs - Math.max(0, now - job.writtenAt)
   if (job.ratio === null || pace === undefined || pace.perMs <= 0) return null
   const ms = (1 - job.ratio) / pace.perMs
   return ms < 100 * HIDE_MS ? ms : null
+}
+
+/**
+ * How much is done at `now`. A job with an estimate moves on from its last write as its time runs, up to 99
+ * percent; with no ratio of its own it starts from the time already spent, counted from `seenAt` when it gave
+ * no start. `isGuess` says the clock moved it.
+ */
+export function doneBy(job: Job, now: number, seenAt = job.writtenAt): { ratio: number | null; isGuess: boolean } {
+  if (job.state !== 'running' || job.etaMs === null) return { ratio: job.ratio, isGuess: false }
+  const before = Math.max(0, job.writtenAt - (job.startedAt ?? seenAt))
+  const from = job.ratio ?? (before + job.etaMs > 0 ? before / (before + job.etaMs) : 0)
+  const part = job.etaMs > 0 ? Math.min(1, Math.max(0, now - job.writtenAt) / job.etaMs) : 1
+  const ratio = Math.max(from, Math.min(0.99, from + (1 - from) * part))
+  return { ratio, isGuess: job.ratio === null || ratio - from >= 0.01 }
 }
 
 /**
@@ -139,11 +181,11 @@ export function timeLeft(job: Job, pace: Pace | undefined, now: number): number 
  */
 export function isShown(job: Job, left: number | null, now: number, seenAt = now): boolean {
   const quiet = now - job.writtenAt
-  if (quiet >= HIDE_MS) return false
+  if (quiet - (job.state === 'running' ? (job.etaMs ?? 0) : 0) >= HIDE_MS) return false
   if (job.state === 'failed') return quiet < FAILED_MS
-  if (job.state === 'done') return quiet < DONE_MS && (job.startedAt === null || job.writtenAt - job.startedAt >= LONG_MS)
+  if (job.state === 'done' || job.state === 'stopped') return quiet < DONE_MS && (job.startedAt === null || job.writtenAt - job.startedAt >= LONG_MS)
   const spent = now - (job.startedAt ?? seenAt)
-  return left === null || spent + left >= LONG_MS
+  return left === null || spent + Math.max(0, left) >= LONG_MS
 }
 
 /** A rough time: whole minutes under an hour, tens of minutes under ten hours, then hours. */
@@ -154,16 +196,17 @@ export function roughly(ms: number): string {
   return span(Math.round(minutes / to) * to * MINUTE)
 }
 
-export function row(job: Job, left: number | null, now: number): Row {
-  const { id, title, ratio, note } = job
-  const base = { id, title, ratio, note: '', percent: ratio === null ? '' : `${Math.floor(ratio * 100 + 1e-9)}%` }
+export function row(job: Job, left: number | null, now: number, seenAt?: number): Row {
+  const { id, title, note } = job
+  const { ratio, isGuess } = doneBy(job, now, seenAt)
+  const base = { id, title, ratio, note: '', percent: ratio === null ? '' : `${isGuess ? '~' : ''}${Math.floor(ratio * 100 + 1e-9)}%` }
   if (job.state === 'done') return { ...base, ratio: 1, percent: '100%', right: 'done', tone: 'done' }
   const unmeasured = ratio === null ? note : ''
   if (job.state === 'failed') return { ...base, note: unmeasured, right: 'failed', tone: 'failed' }
   if (job.state !== 'running') return { ...base, note: ratio ? '' : note, right: job.state, tone: 'quiet' }
   const quiet = now - job.writtenAt
-  if (quiet >= STALE_MS) return { ...base, note: unmeasured, right: `no news ${roughly(quiet)}`, tone: 'quiet' }
-  return { ...base, note: unmeasured, right: left === null ? '' : `${roughly(left)} left`, tone: 'live' }
+  if (job.etaMs === null && quiet >= STALE_MS) return { ...base, note: unmeasured, right: `no news ${roughly(quiet)}`, tone: 'quiet' }
+  return { ...base, note: unmeasured, right: left === null ? '' : left <= -MINUTE ? `${roughly(-left)} over` : `${roughly(left)} left`, tone: 'live' }
 }
 
 const EIGHTHS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'] as const
@@ -181,9 +224,23 @@ export function progressDir(cfg: string | undefined, home: string | undefined): 
   return home ? `${home}/.claude/nudgewhen/progress` : null
 }
 
-async function readJobs($: EngineInterface): Promise<Job[]> {
+async function folder($: EngineInterface): Promise<string | null> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
-  const dir = progressDir(cfg, await $.env.get('HOME').catch(() => undefined))
+  return progressDir(cfg, await $.env.get('HOME').catch(() => undefined))
+}
+
+/** The process ids in `pids` that are gone; none when `ps` cannot say. */
+async function gonePids($: EngineInterface, pids: readonly number[]): Promise<Set<number>> {
+  if (pids.length === 0) return new Set()
+  const r = await $.process.run(['ps', '-o', 'pid=', '-p', pids.join(',')], { timeoutMs: 5000 }).catch(() => null)
+  // `ps` ends with 1 and prints nothing when none of them is running.
+  if (r === null || r.exitCode > 1 || r.stderr !== '') return new Set()
+  const alive = new Set(r.stdout.split(/\s+/).map(Number))
+  return new Set(pids.filter(p => !alive.has(p)))
+}
+
+async function readJobs($: EngineInterface): Promise<Job[]> {
+  const dir = await folder($)
   if (dir === null) return []
   // No folder means no job has ever reported.
   if (!(await $.fs.exists(dir))) return []
@@ -211,26 +268,42 @@ async function refreshProgress($: EngineInterface): Promise<void> {
   progress.isReading = true
   try {
     const jobs = await readJobs($)
+    const isWatched = (j: Job) => j.pid !== null && !isOver(j)
+    const dead = await gonePids($, jobs.filter(isWatched).map(j => j.pid ?? 0))
     const now = await $.clock.now()
     if (progress.isEnded) return
     const paces = new Map<string, Pace>()
     const seen = new Map<string, number>()
+    const gone = new Map<string, number>()
+    const ends: [Job, number | null][] = []
     const rows: Row[] = []
-    for (const job of jobs) {
+    for (const read of jobs) {
+      let job = read
+      if (isWatched(read) && dead.has(read.pid ?? 0)) {
+        // Whether it did its work, only the job could have said.
+        const at = progress.gone.get(read.id) ?? now
+        gone.set(read.id, at)
+        job = { ...read, state: 'stopped', writtenAt: at }
+        // A session that had not seen the job running cannot say when it ended.
+        if (read.id.startsWith(OURS)) ends.push([read, progress.seen.has(read.id) ? at : null])
+      }
       const seenAt = progress.seen.get(job.id) ?? job.writtenAt
       // A finished job's file name may be taken by the next job, which starts its own count.
-      if (job.state !== 'done' && job.state !== 'failed') seen.set(job.id, seenAt)
+      if (!isOver(job)) seen.set(job.id, seenAt)
       const last = progress.paces.get(job.id)
       const isStale = job.state === 'running' && now - job.writtenAt >= STALE_MS
       const pace = isStale ? last : nextPace(job, last, now)
       if (pace !== undefined) paces.set(job.id, pace)
       const left = timeLeft(job, pace, now)
-      if (isShown(job, left, now, seenAt)) rows.push(row(job, left, now))
+      if (isShown(job, left, now, seenAt)) rows.push(row(job, left, now, seenAt))
     }
     progress.seen = seen
+    progress.gone = gone
     progress.jobs = new Map(jobs.map(j => [j.id, j]))
     progress.paces = paces
     progress.rows = byNeed(rows)
+    const dir = ends.length === 0 ? null : await folder($)
+    if (dir !== null) await Promise.allSettled(ends.map(([job, at]) => writeEnd($, `${dir}/${job.id}`, job, 'stopped', at)))
     const drawn = JSON.stringify(progress.rows)
     if (drawn === progress.drawn) return
     progress.drawn = drawn
@@ -242,9 +315,164 @@ async function refreshProgress($: EngineInterface): Promise<void> {
   }
 }
 
-/** Reads the folder now and every `everyMs`; register.ts calls it from its session.start hook. */
-export function startProgress($: EngineInterface, everyMs: number): void {
+const TOOL_DESCRIPTION = [
+  'Shows a progress bar with a countdown above the prompt, in every open session, for a job that takes ten minutes or more.',
+  'Call it right after starting such a job in the background or detached, with your best estimate in `minutes_left`: the bar counts down by itself.',
+  'Call it again with the same `title` only when the estimate changes, or with `state` when the job ends in a way it cannot see.',
+  'Pass `task_id` for a background task of this session, or `pid` for a detached process, so the bar ends when the job does.',
+].join(' ')
+
+type Asked = { title: string; task: string; body: Record<string, unknown> }
+
+/** What a `set_progress` call asks for, as the fields of a progress file; or the refusal the tool answers with. */
+export function checkProgress(input: Record<string, unknown>): Asked | { refusal: string } {
+  const title = oneLine(input.title, TITLE_MAX)
+  if (title === '') return { refusal: 'Pass `title`: the name of the job. No bar was set.' }
+  const state = input.state === undefined ? 'running' : STATES.find(s => s === input.state)
+  if (state === undefined) return { refusal: `\`state\` is one of ${STATES.join(', ')}. No bar was set.` }
+  const minutes = finite(input.minutes_left)
+  if (state === 'running' && (minutes === null || minutes < 0)) {
+    return { refusal: 'Pass `minutes_left`: your best estimate of the minutes the job still needs. No bar was set.' }
+  }
+  const percent = finite(input.percent)
+  const pid = finite(input.pid)
+  return {
+    title,
+    task: oneLine(input.task_id, NOTE_MAX),
+    body: {
+      title,
+      state,
+      ...(minutes === null ? {} : { eta_s: Math.round(minutes * 60) }),
+      ...(percent === null ? {} : { ratio: Math.min(100, Math.max(0, percent)) / 100 }),
+      ...(pid === null ? {} : { pid }),
+    },
+  }
+}
+
+/** The file for a title: one for each session and title, so a second call moves the same bar. */
+export function fileFor(title: string, session: string): string {
+  const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)
+  return `${OURS}${session.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}-${slug}.json`
+}
+
+async function setProgress($: EngineInterface, input: Record<string, unknown>): Promise<string> {
+  const asked = checkProgress(input)
+  if ('refusal' in asked) return asked.refusal
+  const dir = await folder($)
+  if (dir === null) return 'There is no home folder to keep the bar in. No bar was set.'
+  const session = await $.session.id()
+  const name = fileFor(asked.title, session)
+  const now = await $.clock.now()
+  const last = readJob(name, await $.fs.read(`${dir}/${name}`).catch(() => ''), now)
+  const isRunning = asked.body.state === 'running'
+  // The same job goes on, or is told how it ended. One that is over gives its bar to the next that runs.
+  const job = last && !(isOver(last) && isRunning) ? last : null
+  const at = Math.round(now / 1000)
+  const guesses = [...(job?.guesses ?? []), ...(asked.body.eta_s === undefined ? [] : [[at, asked.body.eta_s]])]
+  if (guesses.length > GUESSES_MAX) guesses.splice(1, guesses.length - GUESSES_MAX)
+  const isEnd = asked.body.state === 'done' || asked.body.state === 'failed' || asked.body.state === 'stopped'
+  const body = {
+    started: job?.startedAt == null ? at : job.startedAt / 1000,
+    ...(job?.pid == null ? {} : { pid: job.pid }),
+    ...asked.body,
+    ...(guesses.length === 0 ? {} : { guesses }),
+    ...(isEnd ? { ended: job?.endedAt == null ? at : job.endedAt / 1000 } : {}),
+  }
+  if (asked.task !== '') {
+    for (const [task, file] of progress.own) if (file === name) progress.own.delete(task)
+    progress.own.set(asked.task, name)
+  }
+  await $.fs.write(`${dir}/${name}`, JSON.stringify(body))
+  await sweep($, dir, now)
+  void refreshProgress($)
+  if (isEnd) {
+    const took = `It took ${span(Math.max(MINUTE, (Number(body.ended) - body.started) * 1000))}`
+    const first = guesses[0]
+    const guess = first === undefined ? '' : `; the first guess was ${span(Math.max(MINUTE, (Number(first[0]) + Number(first[1]) - body.started) * 1000))}`
+    return `The bar for "${asked.title}" says ${String(asked.body.state)}. ${took}${guess}.`
+  }
+  if (!isRunning) return `The bar for "${asked.title}" says ${String(asked.body.state)}.`
+  const ends = 'pid' in body || [...progress.own.values()].includes(name) ? 'It ends when the job does.' : 'With no `task_id` or `pid` it cannot see the job end: call again with `state` when it does.'
+  return `The bar for "${asked.title}" counts down from ${span(Math.max(MINUTE, Number(asked.body.eta_s) * 1000))}. ${ends}`
+}
+
+/** Removes the files `set_progress` wrote for jobs that left the box a day ago or more. */
+async function sweep($: EngineInterface, dir: string, now: number): Promise<void> {
+  for (const f of await $.fs.list(dir).catch(() => [])) {
+    if (f.kind !== 'file' || !f.name.startsWith(OURS) || now - f.mtimeMs < HIDE_MS) continue
+    const job = readJob(f.name, await $.fs.read(`${dir}/${f.name}`).catch(() => ''), f.mtimeMs)
+    if (job && !isShown(job, timeLeft(job, undefined, now), now)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
+  }
+}
+
+/** Ends the bar this session set for `task`, unless the job said how it ended. */
+async function endJob($: EngineInterface, state: State, task: string): Promise<void> {
+  const name = progress.own.get(task)
+  const dir = name === undefined ? null : await folder($)
+  if (name === undefined || dir === null) return
+  progress.own.delete(task)
+  const job = readJob(name, await $.fs.read(`${dir}/${name}`).catch(() => ''), 0)
+  if (!job || isOver(job)) return
+  await writeEnd($, `${dir}/${name}`, job, state, await $.clock.now())
+}
+
+/** Writes how a job ended; `endedAt` is null when nobody saw it end. */
+async function writeEnd($: EngineInterface, path: string, job: Job, state: State, endedAt: number | null): Promise<void> {
+  const { title, startedAt, ratio, guesses } = job
+  await $.fs.write(path, JSON.stringify({
+    title,
+    state,
+    ...(ratio === null ? {} : { ratio }),
+    ...(startedAt === null ? {} : { started: startedAt / 1000 }),
+    ...(guesses.length === 0 ? {} : { guesses }),
+    ...(endedAt === null ? {} : { ended: Math.round(endedAt / 1000) }),
+  }))
+}
+
+/** The task a notification reports the end of, and how it ended; null when it reports no end. */
+export function endedTask(text: string): { task: string; state: State } | null {
+  const task = /<task-id>\s*([^<\s]+)\s*<\/task-id>/.exec(text)?.[1]
+  const status = /<status>\s*([^<\s]+)\s*<\/status>/.exec(text)?.[1]
+  const state = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'killed' || status === 'stopped' ? 'stopped' : undefined
+  return task === undefined || state === undefined ? null : { task, state }
+}
+
+async function endTask($: EngineInterface, state: State, task: string): Promise<void> {
+  try {
+    if (!progress.own.has(task)) return
+    await endJob($, state, task)
+    void refreshProgress($)
+  } catch (err) {
+    $.ui.log(`nudgewhen progress: ${logText(err)}`, { to: 'debug' })
+  }
+}
+
+/** Ends the bar of the task a notification reports on; register.ts calls it from its prompt.submit hook. */
+export async function noteTask($: EngineInterface, kind: string | undefined, text: string): Promise<void> {
+  if (!progress.isOn || kind !== 'task-notification') return
+  const ended = endedTask(text)
+  if (ended !== null) await endTask($, ended.state, ended.task)
+}
+
+/** Adds the `set_progress` tool, then reads the folder now and every `everyMs`; register.ts calls it from its session.start hook. */
+export async function startProgress($: EngineInterface, everyMs: number): Promise<void> {
   if (!progress.isOn) return
+  await $.tool.register({
+    name: 'set_progress',
+    description: TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: `The job's name, up to ${TITLE_MAX} characters. The same title moves the same bar.` },
+        minutes_left: { type: 'number', description: 'Your best estimate of the minutes the job still needs. Required while it runs.' },
+        percent: { type: 'number', description: 'How much is done, 0 to 100, only when the job says so.' },
+        task_id: { type: 'string', description: 'The id of the background task that does the job.' },
+        pid: { type: 'number', description: 'The process id of a detached job, one that outlives this session.' },
+        state: { type: 'string', enum: [...STATES], description: '`running` when left out.' },
+      },
+      required: ['title'],
+    },
+  })
   progress.stop?.()
   progress.isEnded = false
   const timer = $.clock.every(everyMs, () => void refreshProgress($))
@@ -253,13 +481,15 @@ export function startProgress($: EngineInterface, everyMs: number): void {
 }
 
 /**
- * Stops reading and drops the bars; register.ts calls it from its session.end hook. After a `clear` or
- * a `resume` the process goes on with no session.start, so the bars keep running.
+ * Stops reading, drops the bars and ends those of this session's background tasks, which end with it; register.ts
+ * calls it from its session.end hook. After a `clear` or a `resume` the process goes on with no session.start,
+ * so the bars keep running.
  */
-export function endProgress(reason: string): void {
-  if (reason === 'clear' || reason === 'resume') return
+export async function endProgress($: EngineInterface, reason: string): Promise<void> {
+  if (!progress.isOn || reason === 'clear' || reason === 'resume') return
   progress.stop?.()
-  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map() })
+  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map() })
+  await Promise.allSettled([...progress.own.keys()].map(task => endJob($, 'stopped', task)))
 }
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
@@ -270,8 +500,20 @@ const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 
 
 export function registerProgress(on: On, options: PluginOptions): void {
   progress.stop?.()
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map() })
   if (!progress.isOn) return
+
+  on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => ({
+    result: await setProgress($, e as unknown as Record<string, unknown>),
+  })).catch((_$, _e, next) => ({ deny: `nudgewhen failed: ${logText(next.error)}` }))
+
+  // A task Claude stops sends no notification.
+  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const result = await next(e)
+    const task = e.task_id ?? e.shell_id
+    if (task !== undefined && result.deny === undefined && result.isError !== true) await endTask($, 'stopped', task)
+    return result
+  })
 
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
     const { floatRows, floatColumns } = e.props

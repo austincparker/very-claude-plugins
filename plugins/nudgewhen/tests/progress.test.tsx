@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bar, byNeed, isShown, nextPace, progressDir, readJob, roughly, row, timeLeft } from '../hooks/progress'
+import { bar, byNeed, checkProgress, doneBy, endedTask, fileFor, isShown, nextPace, progressDir, readJob, roughly, row, timeLeft } from '../hooks/progress'
 import type { Job } from '../hooks/progress'
 import { MINUTE } from '../hooks/schedule'
 
@@ -17,6 +17,9 @@ const job = (over: Partial<Job> = {}): Job => ({
   etaMs: null,
   startedAt: NOW - HOUR,
   writtenAt: NOW,
+  pid: null,
+  guesses: [],
+  endedAt: null,
   ...over,
 })
 
@@ -28,6 +31,8 @@ test('readJob takes a job and refuses anything else', () => {
   expect(read({ title: 'x', ratio: 7 })?.ratio).toBe(1)
   expect(read({ title: 'x', ratio: 'half' })?.ratio).toBe(null)
   expect(read({ title: 'x', eta_s: -1 })?.etaMs).toBe(null)
+  expect(read({ title: 'x', pid: 4242 })?.pid).toBe(4242)
+  for (const pid of [1, 0, -5, 2.5, '7']) expect(read({ title: 'x', pid })?.pid).toBe(null)
   for (const bad of ['[]', 'null', '3', {}, { title: ' ' }, { title: 'x', state: 'odd' }]) expect(read(bad)).toBe(null)
   for (const torn of ['', '{', '{"title":"x"']) expect(read(torn)).toBe(undefined)
 })
@@ -114,6 +119,52 @@ test('row says what each state means', () => {
   expect(says(job({ ratio: null, note: 'mounting', writtenAt: NOW - 12 * MINUTE }), null)).toEqual(['', 'mounting', 'no news 12m', 'quiet'])
 })
 
+test('an estimate counts down and fills the bar until a new one or the end', () => {
+  // Told an hour, ten minutes after it started, and nothing since.
+  const told = job({ ratio: null, etaMs: HOUR, startedAt: NOW - 10 * MINUTE })
+  const says = (after: number, j = told) => {
+    const now = NOW + after
+    const r = row(j, timeLeft(j, undefined, now), now)
+    return [r.percent, r.right, r.tone]
+  }
+  expect(says(0)).toEqual(['~14%', '1h left', 'live'])
+  expect(says(30 * MINUTE)).toEqual(['~57%', '30m left', 'live'])
+  expect(says(HOUR)).toEqual(['~99%', '<1m left', 'live'])
+  expect(says(HOUR + 25 * MINUTE)).toEqual(['~99%', '25m over', 'live'])
+  expect(says(0, job({ etaMs: HOUR }))).toEqual(['50%', '1h left', 'live'])
+  expect(says(30 * MINUTE, job({ etaMs: HOUR }))).toEqual(['~75%', '30m left', 'live'])
+  expect(says(HOUR, job({ etaMs: HOUR, ratio: 1 }))).toEqual(['100%', '<1m left', 'live'])
+  expect(doneBy(job({ ratio: null, etaMs: 0, startedAt: NOW }), NOW)).toEqual({ ratio: 0.99, isGuess: true })
+  expect(doneBy(job({ ratio: null, etaMs: HOUR, startedAt: null }), NOW, NOW - HOUR).ratio).toBe(0.5)
+  expect(doneBy(job({ ratio: null, etaMs: HOUR, state: 'waiting' }), NOW).ratio).toBe(null)
+  // Two days are told: a day of silence does not end it, a day past them does.
+  const long = job({ etaMs: 48 * HOUR })
+  expect(isShown(long, 18 * HOUR, NOW + 30 * HOUR)).toBe(true)
+  expect(isShown(long, -24 * HOUR, NOW + 72 * HOUR)).toBe(false)
+})
+
+test('set_progress takes a title and an estimate, and says what is missing', () => {
+  expect(checkProgress({ title: 'Upload', minutes_left: 90, percent: 25, pid: 4242, task_id: 'b1' })).toEqual({
+    title: 'Upload',
+    task: 'b1',
+    body: { title: 'Upload', state: 'running', eta_s: 5400, ratio: 0.25, pid: 4242 },
+  })
+  expect(checkProgress({ title: 'Upload', state: 'done' })).toEqual({ title: 'Upload', task: '', body: { title: 'Upload', state: 'done' } })
+  for (const bad of [{}, { title: 'x' }, { title: 'x', minutes_left: -1 }, { title: 'x', minutes_left: '5' }, { title: 'x', state: 'odd' }]) {
+    expect('refusal' in checkProgress(bad)).toBe(true)
+  }
+  expect(fileFor('../Photo backup: B2', 'ab-cd/12')).toBe('claude-abcd12--photo-backup-b2.json')
+})
+
+test('a notification that a task ended names the task and how', () => {
+  const says = (status: string) => endedTask(`<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n</task-notification>`)
+  expect(says('completed')).toEqual({ task: 'b1', state: 'done' })
+  expect(says('failed')).toEqual({ task: 'b1', state: 'failed' })
+  expect(says('killed')).toEqual({ task: 'b1', state: 'stopped' })
+  expect(says('running')).toBe(null)
+  expect(endedTask('<task-id>b1</task-id>')).toBe(null)
+})
+
 test('a job that is moving comes before one that is over', () => {
   const states = ['done', 'waiting', 'running', 'failed'] as const
   const rows = states.map(state => row(job({ id: state, state }), null, NOW))
@@ -143,7 +194,7 @@ const other = (title: string, note = '') => JSON.stringify({ title, note })
 
 /** Stands in for the engine: the progress folder holds `files`, and `redraws` counts the redraws asked for. */
 function engine(on: On, files: Record<string, string>) {
-  const folder = { files, redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined }
+  const folder = { files, alive: [] as number[], redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   mock.env(on, { HOME: '/h' })
@@ -164,7 +215,16 @@ function engine(on: On, files: Record<string, string>) {
   on('session.end', (_, e) => ({ sessionId: e.sessionId, resume: e.resume }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.write', (_, e) => {
+    folder.files = { ...folder.files, [e.path.slice(e.path.lastIndexOf('/') + 1)]: e.text }
+    return { value: undefined }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', { tool: 'TaskStop' }, (_, e) => ({ result: { message: 'stopped', task_id: e.task_id ?? '', task_type: 'local_bash' } }))
+  on('process.run', (_, e) => {
+    const stdout = e.argv[0] === 'ps' ? folder.alive.join('\n') : ''
+    return { value: { exitCode: stdout === '' ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.invalidate', () => {
@@ -304,6 +364,93 @@ test('the end of the session stops the reading, one under way included', async (
   const ended = await $.ui.mount(site())
   expect((await ended.find({ type: 'Text' }))?.text).toBe('engine')
   await ended.unmount()
+})
+
+test('a bar Claude set counts down by itself and ends when its job does', async ($, on) => {
+  const { clock, folder } = engine(on, {})
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const set = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__nudgewhen__set_progress', ...input } as never)
+  const saved = (title: string) => JSON.parse(folder.files[fileFor(title, 'session-a')] ?? '{}') as Record<string, unknown>
+  const notify = (id: string, status: string) =>
+    $.prompt.submit({ text: `<task-notification><task-id>${id}</task-id><status>${status}</status></task-notification>`, origin: { kind: 'task-notification' } } as never)
+
+  await set({ title: 'Upload', minutes_left: 60, task_id: 'b1' })
+  await clock.advance(20 * MINUTE)
+  const ui = await $.ui.mount(site())
+  expect((await ui.find({ type: 'Text', text: /left/ }))?.text).toBe('40m left')
+  expect((await ui.find({ type: 'Text', text: /%/ }))?.text).toBe('~33%')
+  await ui.unmount()
+
+  // A new estimate keeps the start and the task.
+  await set({ title: 'Upload', minutes_left: 90 })
+  expect(saved('Upload')).toEqual({
+    title: 'Upload',
+    state: 'running',
+    eta_s: 5400,
+    started: NOW / 1000,
+    guesses: [
+      [NOW / 1000, 3600],
+      [NOW / 1000 + 1200, 5400],
+    ],
+  })
+  await notify('another', 'completed')
+  expect(saved('Upload').state).toBe('running')
+  await notify('b1', 'completed')
+  const ended = { title: 'Upload', state: 'done', started: NOW / 1000, ended: NOW / 1000 + 1200 }
+  expect(saved('Upload')).toMatchObject(ended)
+  expect(saved('Upload').guesses).toHaveLength(2)
+
+  // Told how it ended later on, a job keeps its times and its guesses; the next one of that name starts over.
+  await clock.advance(MINUTE)
+  expect((await set({ title: 'Upload', state: 'failed' })).result).toBe('The bar for "Upload" says failed. It took 20m; the first guess was 1h.')
+  expect(saved('Upload')).toMatchObject({ ...ended, state: 'failed' })
+  await set({ title: 'Upload', minutes_left: 5 })
+  expect(saved('Upload')).toMatchObject({ started: NOW / 1000 + 1260, guesses: [[NOW / 1000 + 1260, 300]] })
+
+  await set({ title: 'Build', minutes_left: 60, task_id: 'b2' })
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b2' })
+  expect(saved('Build').state).toBe('stopped')
+
+  await set({ title: 'Index', minutes_left: 60, task_id: 'b3' })
+  await set({ title: 'Mirror', minutes_left: 60, pid: 4242 })
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-a', resume: { id: 'session-a' } })
+  expect(saved('Index').state).toBe('stopped')
+  expect(saved('Mirror').state).toBe('running')
+})
+
+test('a process Claude named that ends is written down, with its end only when it was seen running', async ($, on) => {
+  const file = (title: string, pid: number) => JSON.stringify({ title, eta_s: 3600, started: (NOW - HOUR) / 1000, pid, guesses: [[(NOW - HOUR) / 1000, 7200]] })
+  const { clock, folder } = engine(on, { 'claude-a.json': file('Upload', 4242), 'claude-b.json': file('Build', 4243), 'own.json': file('Index', 4244) })
+  const own = folder.files['own.json']
+  folder.alive = [4242]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(30_000)
+  folder.alive = []
+  await clock.advance(15_000)
+  const saved = (name: string) => JSON.parse(folder.files[name] ?? '{}') as Record<string, unknown>
+  expect(saved('claude-a.json')).toEqual({ title: 'Upload', state: 'stopped', started: (NOW - HOUR) / 1000, guesses: [[(NOW - HOUR) / 1000, 7200]], ended: NOW / 1000 + 45 })
+  expect(saved('claude-b.json').state).toBe('stopped')
+  expect(saved('claude-b.json').ended).toBeUndefined()
+  expect(folder.files['own.json']).toBe(own)
+})
+
+test('a job whose process is gone stopped', async ($, on) => {
+  const { clock, folder } = engine(on, { 'a.json': JSON.stringify({ title: 'Upload', eta_s: 3600, started: (NOW - HOUR) / 1000, pid: 4242 }) })
+  folder.alive = [4242]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(MINUTE)
+  const live = await $.ui.mount(site())
+  expect((await live.find({ type: 'Text', text: /left/ }))?.text).toBe('59m left')
+  await live.unmount()
+  folder.alive = []
+  await clock.advance(15_000)
+  const gone = await $.ui.mount(site())
+  expect((await gone.find({ type: 'Text', text: /stopped/ }))?.text).toBe('stopped')
+  await gone.unmount()
+  await clock.advance(11 * MINUTE)
+  const after = await $.ui.mount(site())
+  expect((await after.find({ type: 'Text' }))?.text).toBe('engine')
+  await after.unmount()
 })
 
 test('progress_bars off draws nothing', { options: { progress_bars: false } }, async ($, on) => {

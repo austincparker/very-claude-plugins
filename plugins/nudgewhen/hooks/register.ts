@@ -39,7 +39,7 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
-import { endProgress, registerProgress, startProgress } from './progress'
+import { endProgress, noteTask, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -1222,14 +1222,14 @@ export const register: Register = (on, options) => {
       const timer = $.clock.every(TICK_MS, () => void track(tick($)))
       state.stop = () => timer.cancel()
       void track(tick($))
-      startProgress($, TICK_MS)
+      await startProgress($, TICK_MS)
       if (e.surface === null || e.surface === 'terminal') void applyTitles($).catch(() => undefined)
     }
     return next(e)
   })
 
   on('session.end', async ($, e, next) => {
-    endProgress(e.reason)
+    await endProgress($, e.reason).catch(() => undefined)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined
@@ -1269,6 +1269,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     await noteInput($).catch(() => undefined)
+    await noteTask($, e.origin?.kind, e.text).catch(() => undefined)
     return next(e)
   })
 
