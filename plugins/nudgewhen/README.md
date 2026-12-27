@@ -48,6 +48,7 @@ A job reports by writing one small JSON file, `<name>.json`, to `~/.claude/nudge
 
 ```sh
 d=~/.claude/nudgewhen/progress; mkdir -p "$d"
+started=$(date +%s)   # once, when the job starts
 printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.photos.tmp" && mv "$d/.photos.tmp" "$d/photos.json"
 ```
 
@@ -60,7 +61,7 @@ printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.ph
 | `started` | when it started, in seconds since 1970 |
 | `note` | a few words, shown in place of the bar while there is no `ratio` |
 
-- **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box.
+- **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box, unless it fails or its length is not known yet.
 - **No news:** when a running job's file has not been written for five minutes, the bar says `no news 12m` and drops the time left. A day after its last write the job leaves the box.
 - **Finished:** `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the files; remove yours when you are finished with it.
 - **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, and it covers the transcript beneath it.

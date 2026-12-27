@@ -1,3 +1,4 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { bar, byNeed, isShown, nextPace, progressDir, readJob, roughly, row, timeLeft } from '../hooks/progress'
@@ -122,19 +123,19 @@ const site = (props: { floatRows?: number; floatColumns?: number } = {}) =>
     props: { maxColumns: 20, floatRows: 8, floatColumns: 40, isWorking: false, view: {}, ...props },
   }) as const
 
-test('the box draws the files in the folder, and nothing without room or jobs', async ($, on) => {
+const PHOTOS = JSON.stringify({ title: 'Photo backup', ratio: 0.5, started: (NOW - HOUR) / 1000 })
+const other = (title: string, note = '') => JSON.stringify({ title, note })
+
+/** Stands in for the engine: the progress folder holds `files`, and `redraws` counts the redraws asked for. */
+function engine(on: On, files: Record<string, string>) {
+  const folder = { files, redraws: 0 }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   mock.env(on, { HOME: '/h' })
-  let files: Record<string, string> = {
-    'a.json': JSON.stringify({ title: 'Photo backup', ratio: 0.5, started: (NOW - HOUR) / 1000 }),
-    'b.txt': 'not a job',
-    'c.json': 'torn {',
-  }
-  on('fs.list', () => ({
-    value: Object.entries(files).map(([name, text]) => ({ name, kind: 'file' as const, size: text.length, mtimeMs: NOW, isLink: false })),
+  on('fs.list', (_, e) => ({
+    value: Object.entries(e.path === '/h/.claude/nudgewhen/progress' ? folder.files : {}).map(([name, text]) => ({ name, kind: 'file' as const, size: text.length, mtimeMs: NOW, isLink: false })),
   }))
-  on('fs.read', (_, e) => ({ value: files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }))
+  on('fs.read', (_, e) => ({ value: folder.files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }))
   on('session.id', () => ({ value: 'session-a' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId, resume: e.resume }))
@@ -143,10 +144,24 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('ui.invalidate', () => ({ value: undefined }))
+  on('ui.invalidate', () => {
+    folder.redraws++
+    return { value: undefined }
+  })
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
     return <Text>engine</Text>
+  })
+  return { clock, folder }
+}
+
+test('the box draws the files in the folder, and nothing without room or jobs', async ($, on) => {
+  const { clock, folder } = engine(on, {
+    'a.json': PHOTOS,
+    'b.txt': other('Other kind'),
+    '.c.json': other('Hidden'),
+    'd.json': other('Too big') + ' '.repeat(4096),
+    'e.json': 'torn {',
   })
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -156,7 +171,26 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   expect((await ui.find({ type: 'Text', text: /Photo backup/ }))?.text).toBe('Photo backup')
   expect((await ui.find({ type: 'Text', text: /50%/ }))?.text).toBe('50%')
   expect((await ui.find({ type: 'Text', text: /left/ }))?.text).toBe('1h left')
+  expect(await ui.find({ type: 'Text', text: /Other kind|Hidden|Too big/ })).toBeUndefined()
   await ui.unmount()
+
+  const drawn = folder.redraws
+  await clock.advance(15_000)
+  expect(folder.redraws).toBe(drawn)
+
+  folder.files = { 'a.json': PHOTOS.slice(0, 20) }
+  await clock.advance(15_000)
+  const torn = await $.ui.mount(site())
+  expect((await torn.find({ type: 'Text', text: /Photo backup/ }))?.text).toBe('Photo backup')
+  await torn.unmount()
+
+  folder.files = Object.fromEntries([1, 2, 3, 4, 5].map(n => [`${n}.json`, other(`Job ${n}`)]))
+  await clock.advance(15_000)
+  const many = await $.ui.mount(site())
+  expect(await many.find({ type: 'Text', text: /Job 2/ })).toBeDefined()
+  expect(await many.find({ type: 'Text', text: /Job 5/ })).toBeUndefined()
+  expect((await many.find({ type: 'Text', text: /more/ }))?.text).toBe('+3 more')
+  await many.unmount()
 
   for (const small of [{ floatRows: 3 }, { floatColumns: 39 }]) {
     const none = await $.ui.mount(site(small))
@@ -167,7 +201,7 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   // A /clear or a resume keeps the process running with no session.start, so the folder is still read.
   for (const reason of ['clear', 'resume'] as const) {
     await $.session.end({ reason, sessionId: 'session-a', resume: { id: 'session-a' } })
-    files = { 'd.json': JSON.stringify({ title: `Build after ${reason}`, state: 'failed' }) }
+    folder.files = { 'd.json': JSON.stringify({ title: `Build after ${reason}`, state: 'failed' }) }
     await clock.advance(15_000)
     const after = await $.ui.mount(site())
     expect((await after.find({ type: 'Text', text: /Build after/ }))?.text).toBe(`Build after ${reason}`)
@@ -175,9 +209,18 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
     await after.unmount()
   }
 
-  files = {}
+  folder.files = {}
   await clock.advance(15_000)
   const empty = await $.ui.mount(site())
   expect((await empty.find({ type: 'Text' }))?.text).toBe('engine')
   await empty.unmount()
+})
+
+test('progress_bars off draws nothing', { options: { progress_bars: false } }, async ($, on) => {
+  const { clock } = engine(on, { 'a.json': PHOTOS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  const ui = await $.ui.mount(site())
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
+  await ui.unmount()
 })

@@ -54,6 +54,7 @@ const progress = {
   stop: undefined as (() => void) | undefined,
   rows: [] as Row[],
   drawn: '',
+  jobs: new Map<string, Job>(),
   paces: new Map<string, Pace>(),
 }
 
@@ -180,7 +181,9 @@ async function readJobs($: EngineInterface): Promise<Job[]> {
   const jobs = await Promise.all(
     files.map(async f => {
       const text = await $.fs.read(`${dir}/${f.name}`).catch(() => null)
-      return typeof text === 'string' ? readJob(f.name, text, f.mtimeMs) : null
+      const job = typeof text === 'string' ? readJob(f.name, text, f.mtimeMs) : null
+      // A file caught halfway through a write keeps the job it held at the last read.
+      return job ?? progress.jobs.get(f.name) ?? null
     }),
   )
   // By start, so a bar keeps its place while the others move.
@@ -205,6 +208,7 @@ async function refreshProgress($: EngineInterface): Promise<void> {
       const left = timeLeft(job, pace, now)
       if (isShown(job, left, now)) rows.push(row(job, left, now))
     }
+    progress.jobs = new Map(jobs.map(j => [j.id, j]))
     progress.paces = paces
     progress.rows = byNeed(rows)
     const drawn = JSON.stringify(progress.rows)
@@ -235,7 +239,7 @@ export function startProgress($: EngineInterface, everyMs: number): void {
 export function endProgress(reason: string): void {
   if (reason === 'clear' || reason === 'resume') return
   progress.stop?.()
-  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', paces: new Map() })
+  Object.assign(progress, { isEnded: true, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map() })
 }
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
@@ -246,7 +250,7 @@ const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 
 
 export function registerProgress(on: On, options: PluginOptions): void {
   progress.stop?.()
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', paces: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, stop: undefined, rows: [], drawn: '', jobs: new Map(), paces: new Map() })
   if (!progress.isOn) return
 
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
