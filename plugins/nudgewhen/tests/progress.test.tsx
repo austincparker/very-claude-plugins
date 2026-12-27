@@ -28,7 +28,8 @@ test('readJob takes a job and refuses anything else', () => {
   expect(read({ title: 'x', ratio: 7 })?.ratio).toBe(1)
   expect(read({ title: 'x', ratio: 'half' })?.ratio).toBe(null)
   expect(read({ title: 'x', eta_s: -1 })?.etaMs).toBe(null)
-  for (const bad of ['', '{', '[]', 'null', '3', {}, { title: ' ' }, { title: 'x', state: 'odd' }]) expect(read(bad)).toBe(null)
+  for (const bad of ['[]', 'null', '3', {}, { title: ' ' }, { title: 'x', state: 'odd' }]) expect(read(bad)).toBe(null)
+  for (const torn of ['', '{', '{"title":"x"']) expect(read(torn)).toBe(undefined)
 })
 
 test('bar fills in eighths of a cell and keeps its width', () => {
@@ -49,7 +50,7 @@ test('time left comes from the job, else from its pace, which falls while it sta
   expect((quick?.perMs ?? 0) > (first?.perMs ?? 0)).toBe(true)
   const unknown = job({ startedAt: null })
   expect(timeLeft(unknown, nextPace(unknown, undefined, NOW), NOW)).toBe(null)
-  expect(nextPace(job({ state: 'paused' }), first, NOW)).toBe(undefined)
+  expect(nextPace(job({ state: 'done' }), first, NOW)).toBe(undefined)
   expect(nextPace(job({ ratio: 0.1 }), first, NOW)?.ratio).toBe(0.1)
 })
 
@@ -68,6 +69,16 @@ test('with no pace yet, the first progress sets it whole', () => {
     const minutes = (timeLeft(moved, pace, NOW + MINUTE) ?? 0) / MINUTE
     const expected = startedAt === null ? (0.99 - from) * 100 : 0.99 * 125
     expect(Math.round(minutes)).toBe(Math.round(expected))
+  }
+})
+
+test('a job that waited is timed from when it went on', () => {
+  // Three hours of waiting, then one percent a minute.
+  const startedAt = NOW - 3 * HOUR
+  for (const state of ['waiting', 'paused'] as const) {
+    const idle = nextPace(job({ state, ratio: 0.2, startedAt }), undefined, NOW)
+    const moved = job({ ratio: 0.21, startedAt, writtenAt: NOW + MINUTE })
+    expect(Math.round((timeLeft(moved, nextPace(moved, idle, NOW + MINUTE), NOW + MINUTE) ?? 0) / MINUTE)).toBe(79)
   }
 })
 
@@ -93,6 +104,7 @@ test('row says what each state means', () => {
     return [r.percent, r.note, r.right, r.tone]
   }
   expect(says(job(), 130 * MINUTE)).toEqual(['50%', '', '2h 10m left', 'live'])
+  expect(says(job({ ratio: 0.29, note: 'hidden by the bar' }), HOUR)).toEqual(['29%', '', '1h left', 'live'])
   expect(says(job({ ratio: null, note: 'finding changes' }), null)).toEqual(['', 'finding changes', '', 'live'])
   expect(says(job({ writtenAt: NOW - 12 * MINUTE }), HOUR)).toEqual(['50%', '', 'no news 12m', 'quiet'])
   expect(says(job({ state: 'waiting', ratio: 0, note: 'after the check' }), null)).toEqual(['0%', 'after the check', 'waiting', 'quiet'])
@@ -131,14 +143,22 @@ const other = (title: string, note = '') => JSON.stringify({ title, note })
 
 /** Stands in for the engine: the progress folder holds `files`, and `redraws` counts the redraws asked for. */
 function engine(on: On, files: Record<string, string>) {
-  const folder = { files, redraws: 0 }
+  const folder = { files, redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   mock.env(on, { HOME: '/h' })
-  on('fs.list', (_, e) => ({
-    value: Object.entries(e.path === '/h/.claude/nudgewhen/progress' ? folder.files : {}).map(([name, text]) => ({ name, kind: 'file' as const, size: text.length, mtimeMs: NOW, isLink: false })),
-  }))
-  on('fs.read', (_, e) => ({ value: folder.files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/h/.claude/nudgewhen/progress' }))
+  on('fs.list', () => {
+    folder.lists++
+    if (!folder.isListable) throw new Error('fs.list failed: EIO')
+    return {
+      value: Object.entries(folder.files).map(([name, text]) => ({ name, kind: 'file' as const, size: text.length, mtimeMs: folder.writtenAt, isLink: false })),
+    }
+  })
+  on('fs.read', async (_, e) => {
+    await folder.hold
+    return { value: folder.files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }
+  })
   on('session.id', () => ({ value: 'session-a' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId, resume: e.resume }))
@@ -178,6 +198,7 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   await ui.unmount()
 
   const drawn = folder.redraws
+  expect(drawn > 0).toBe(true)
   await clock.advance(15_000)
   expect(folder.redraws).toBe(drawn)
 
@@ -190,6 +211,7 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   folder.files = Object.fromEntries([1, 2, 3, 4, 5].map(n => [`${n}.json`, other(`Job ${n}`)]))
   await clock.advance(15_000)
   const many = await $.ui.mount(site())
+  expect(folder.redraws > drawn).toBe(true)
   expect(await many.find({ type: 'Text', text: /Job 2/ })).toBeDefined()
   expect(await many.find({ type: 'Text', text: /Job 5/ })).toBeUndefined()
   expect((await many.find({ type: 'Text', text: /more/ }))?.text).toBe('+3 more')
@@ -232,6 +254,56 @@ test('a long job with no start keeps its bar to the end', async ($, on) => {
   const ui = await $.ui.mount(site())
   expect((await ui.find({ type: 'Text', text: /Upload/ }))?.text).toBe('Upload')
   await ui.unmount()
+})
+
+test('a file with no usable job drops its bar, and a folder that cannot be listed keeps them', async ($, on) => {
+  const { clock, folder } = engine(on, { 'a.json': PHOTOS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  folder.isListable = false
+  await clock.advance(15_000)
+  const kept = await $.ui.mount(site())
+  expect((await kept.find({ type: 'Text' }))?.text).toBe('Photo backup')
+  await kept.unmount()
+  folder.isListable = true
+  folder.files = { 'a.json': JSON.stringify({ title: 'Photo backup', state: 'complete' }) }
+  await clock.advance(15_000)
+  const dropped = await $.ui.mount(site())
+  expect((await dropped.find({ type: 'Text' }))?.text).toBe('engine')
+  await dropped.unmount()
+})
+
+test('a job with no news says so, and goes on when it writes again', async ($, on) => {
+  const { clock, folder } = engine(on, { 'a.json': PHOTOS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(6 * MINUTE)
+  const quiet = await $.ui.mount(site())
+  expect((await quiet.find({ type: 'Text', text: /news/ }))?.text).toBe('no news 6m')
+  await quiet.unmount()
+  folder.writtenAt = NOW + 6 * MINUTE
+  await clock.advance(15_000)
+  const back = await $.ui.mount(site())
+  expect(await back.find({ type: 'Text', text: /left/ })).toBeDefined()
+  await back.unmount()
+})
+
+test('the end of the session stops the reading, one under way included', async ($, on) => {
+  const { clock, folder } = engine(on, { 'a.json': PHOTOS })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  let release = () => {}
+  folder.hold = new Promise<void>(done => (release = done))
+  await clock.advance(15_000)
+  const lists = folder.lists
+  await clock.advance(15_000)
+  expect(folder.lists).toBe(lists)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-a', resume: { id: 'session-a' } })
+  release()
+  await clock.advance(MINUTE)
+  expect(folder.lists).toBe(lists)
+  const ended = await $.ui.mount(site())
+  expect((await ended.find({ type: 'Text' }))?.text).toBe('engine')
+  await ended.unmount()
 })
 
 test('progress_bars off draws nothing', { options: { progress_bars: false } }, async ($, on) => {

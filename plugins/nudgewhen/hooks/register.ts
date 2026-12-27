@@ -1229,6 +1229,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    endProgress(e.reason)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined
@@ -1254,7 +1255,6 @@ export const register: Register = (on, options) => {
     state.fileBody = undefined
     state.fileAt = 0
     endGoal()
-    endProgress(e.reason)
     await endIdle($).catch(() => undefined)
     return next(e)
   })

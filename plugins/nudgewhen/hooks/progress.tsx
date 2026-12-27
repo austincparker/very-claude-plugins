@@ -34,8 +34,11 @@ export type Job = {
   writtenAt: number
 }
 
-/** `perMs` is the share of the job done per millisecond, recent progress counting for more. */
-export type Pace = { ratio: number; at: number; perMs: number }
+/**
+ * `perMs` is the share of the job done per millisecond, recent progress counting for more.
+ * `isIdle` marks a job that is waiting or paused, whose time since it started says nothing of its speed.
+ */
+export type Pace = { ratio: number; at: number; perMs: number; isIdle?: boolean }
 
 export type Row = {
   id: string
@@ -65,13 +68,16 @@ const oneLine = (v: unknown, max: number) =>
 
 const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-/** The job a progress file describes; null when it is not one. `id` is the file's name, `writtenAt` when it was last written. */
-export function readJob(id: string, text: string, writtenAt: number): Job | null {
+/**
+ * The job a progress file describes; null when it is not one, undefined when the text is not whole JSON, as
+ * in a file caught halfway through a write. `id` is the file's name, `writtenAt` when it was last written.
+ */
+export function readJob(id: string, text: string, writtenAt: number): Job | null | undefined {
   let v: Record<string, unknown>
   try {
     v = JSON.parse(text)
   } catch {
-    return null
+    return undefined
   }
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
   const title = oneLine(v.title, TITLE_MAX)
@@ -96,9 +102,11 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
  * The pace after a reading at `now`. The first one is the average since the job started; each later one
  * fades the past over ten minutes, or over a quarter of a longer job's age, so a job that reports in
  * large steps keeps a steady estimate. With no progress the pace falls and the time left grows.
- * With no pace yet, the first progress sets it whole, timed by the file's writes.
+ * With no pace yet, the first progress sets it whole, timed by the file's writes. A job that waited or
+ * was paused starts over from where it stood.
  */
 export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | undefined {
+  if (job.state === 'waiting' || job.state === 'paused') return { ratio: job.ratio ?? last?.ratio ?? 0, at: now, perMs: 0, isIdle: true }
   if (job.state !== 'running' || job.ratio === null) return undefined
   const age = job.startedAt === null ? 0 : now - job.startedAt
   if (last === undefined || job.ratio < last.ratio) {
@@ -108,7 +116,7 @@ export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | 
   if (last.perMs === 0) {
     const since = job.writtenAt - last.at
     if (job.ratio === last.ratio || since <= 0) return last
-    return { ratio: job.ratio, at: now, perMs: age > 0 ? job.ratio / age : (job.ratio - last.ratio) / since }
+    return { ratio: job.ratio, at: now, perMs: age > 0 && !last.isIdle ? job.ratio / age : (job.ratio - last.ratio) / since }
   }
   const dt = now - last.at
   if (dt <= 0) return last
@@ -148,7 +156,7 @@ export function roughly(ms: number): string {
 
 export function row(job: Job, left: number | null, now: number): Row {
   const { id, title, ratio, note } = job
-  const base = { id, title, ratio, note: '', percent: ratio === null ? '' : `${Math.floor(ratio * 100)}%` }
+  const base = { id, title, ratio, note: '', percent: ratio === null ? '' : `${Math.floor(ratio * 100 + 1e-9)}%` }
   if (job.state === 'done') return { ...base, ratio: 1, percent: '100%', right: 'done', tone: 'done' }
   const unmeasured = ratio === null ? note : ''
   if (job.state === 'failed') return { ...base, note: unmeasured, right: 'failed', tone: 'failed' }
@@ -178,17 +186,18 @@ async function readJobs($: EngineInterface): Promise<Job[]> {
   const dir = progressDir(cfg, await $.env.get('HOME').catch(() => undefined))
   if (dir === null) return []
   // No folder means no job has ever reported.
-  const entries = await $.fs.list(dir).catch(() => [])
+  if (!(await $.fs.exists(dir))) return []
+  const entries = await $.fs.list(dir)
   const files = entries
     .filter(f => f.kind === 'file' && f.name.endsWith('.json') && !f.name.startsWith('.') && f.size <= BYTES_MAX)
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
     .slice(0, FILES_MAX)
   const jobs = await Promise.all(
     files.map(async f => {
-      const text = await $.fs.read(`${dir}/${f.name}`).catch(() => null)
-      const job = typeof text === 'string' ? readJob(f.name, text, f.mtimeMs) : null
-      // A file caught halfway through a write keeps the job it held at the last read.
-      return job ?? progress.jobs.get(f.name) ?? null
+      const text = await $.fs.read(`${dir}/${f.name}`).catch(() => '')
+      const job = readJob(f.name, text, f.mtimeMs)
+      // A file that cannot be read whole keeps the job it held at the last read.
+      return job === undefined ? (progress.jobs.get(f.name) ?? null) : job
     }),
   )
   // By start, so a bar keeps its place while the others move.
@@ -212,7 +221,8 @@ async function refreshProgress($: EngineInterface): Promise<void> {
       // A finished job's file name may be taken by the next job, which starts its own count.
       if (job.state !== 'done' && job.state !== 'failed') seen.set(job.id, seenAt)
       const last = progress.paces.get(job.id)
-      const pace = now - job.writtenAt >= STALE_MS ? last : nextPace(job, last, now)
+      const isStale = job.state === 'running' && now - job.writtenAt >= STALE_MS
+      const pace = isStale ? last : nextPace(job, last, now)
       if (pace !== undefined) paces.set(job.id, pace)
       const left = timeLeft(job, pace, now)
       if (isShown(job, left, now, seenAt)) rows.push(row(job, left, now))
