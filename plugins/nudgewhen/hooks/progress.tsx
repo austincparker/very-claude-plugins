@@ -36,6 +36,8 @@ export type Job = {
   title: string
   state: State
   ratio: number | null
+  /** The clock moved `ratio` on from what the job reported. */
+  isGuessed?: boolean
   note: string
   etaMs: number | null
   startedAt: number | null
@@ -111,6 +113,7 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
     title,
     state,
     ratio: ratio === null ? null : Math.min(1, Math.max(0, ratio)),
+    ...(v.guessed === true ? { isGuessed: true } : {}),
     note: oneLine(v.note, NOTE_MAX),
     etaMs: eta === null || eta < 0 ? null : eta * 1000,
     startedAt: started === null || started <= 0 ? null : started * 1000,
@@ -167,12 +170,13 @@ export function timeLeft(job: Job, pace: Pace | undefined, now: number): number 
  * no start. `isGuess` says the clock moved it.
  */
 export function doneBy(job: Job, now: number, seenAt = job.writtenAt): { ratio: number | null; isGuess: boolean } {
-  if (job.state !== 'running' || job.etaMs === null) return { ratio: job.ratio, isGuess: false }
+  const isGuessed = job.isGuessed === true
+  if (job.state !== 'running' || job.etaMs === null) return { ratio: job.ratio, isGuess: isGuessed }
   const before = Math.max(0, job.writtenAt - (job.startedAt ?? seenAt))
   const from = job.ratio ?? (before + job.etaMs > 0 ? before / (before + job.etaMs) : 0)
   const part = job.etaMs > 0 ? Math.min(1, Math.max(0, now - job.writtenAt) / job.etaMs) : 1
   const ratio = Math.max(from, Math.min(0.99, from + (1 - from) * part))
-  return { ratio, isGuess: job.ratio === null || ratio - from >= 0.01 }
+  return { ratio, isGuess: isGuessed || job.ratio === null || ratio - from >= 0.01 }
 }
 
 /**
@@ -377,7 +381,8 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const name = progress.own.get(asked.task) ?? progress.names.get(key) ?? fileFor(asked.title, session)
   progress.names.set(key, name)
   const now = await $.clock.now()
-  const last = readJob(name, await $.fs.read(`${dir}/${name}`).catch(() => ''), now)
+  const writtenAt = (await $.fs.list(dir).catch(() => [])).find(f => f.name === name)?.mtimeMs ?? now
+  const last = readJob(name, await $.fs.read(`${dir}/${name}`).catch(() => ''), writtenAt)
   const isRunning = asked.body.state === 'running'
   // The same job goes on, or is told how it ended. One that is over gives its bar to the next that runs.
   const job = last && !(isOver(last) && isRunning) ? last : null
@@ -385,16 +390,18 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   const guesses = [...(job?.guesses ?? []), ...(asked.body.eta_s === undefined ? [] : [[at, asked.body.eta_s]])]
   if (guesses.length > GUESSES_MAX) guesses.splice(1, guesses.length - GUESSES_MAX)
   const isEnd = asked.body.state === 'done' || asked.body.state === 'failed' || asked.body.state === 'stopped'
-  // A new owner, a task or a process, takes the bar from the task that had it.
-  if (asked.task !== '' || 'pid' in asked.body) {
+  // A new owner, a task or a process, takes the bar from the task that had it; so does a new run.
+  if (asked.task !== '' || 'pid' in asked.body || (last && isOver(last) && isRunning)) {
     for (const [task, file] of progress.own) if (file === name) progress.own.delete(task)
   }
   if (asked.task !== '') progress.own.set(asked.task, name)
   const owner = [...progress.own].find(([, file]) => file === name)?.[0]
+  // The write restarts the clock, so a reported ratio is kept where the clock has moved it to.
+  const held = job?.ratio == null || 'ratio' in asked.body ? null : doneBy(job, now)
   const body = {
     started: job?.startedAt == null ? at : job.startedAt / 1000,
     ...(job?.pid == null ? {} : { pid: job.pid }),
-    ...(job?.ratio == null ? {} : { ratio: job.ratio }),
+    ...(held === null ? {} : { ratio: held.ratio, ...(held.isGuess ? { guessed: true } : {}) }),
     ...asked.body,
     ...(guesses.length === 0 ? {} : { guesses }),
     ...(isEnd ? { ended: job?.endedAt == null ? at : job.endedAt / 1000 } : {}),
@@ -452,11 +459,12 @@ async function endJob($: EngineInterface, state: State, task: string): Promise<v
 
 /** Writes how a job ended; `endedAt` is null when nobody saw it end. */
 async function writeEnd($: EngineInterface, path: string, job: Job, state: State, endedAt: number | null): Promise<void> {
-  const { title, startedAt, ratio, guesses } = job
+  const { title, startedAt, ratio, isGuessed, guesses } = job
   await $.fs.write(path, JSON.stringify({
     title,
     state,
     ...(ratio === null ? {} : { ratio }),
+    ...(isGuessed ? { guessed: true } : {}),
     ...(startedAt === null ? {} : { started: startedAt / 1000 }),
     ...(guesses.length === 0 ? {} : { guesses }),
     ...(endedAt === null ? {} : { ended: Math.round(endedAt / 1000) }),

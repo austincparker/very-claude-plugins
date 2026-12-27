@@ -440,6 +440,31 @@ test('a bar keeps its percent and its file, and changes hands with its owner', a
 
   await $.tool.call({ tool: 'TaskStop', task_id: 'b9' })
   expect(saved('claude-old.json').state).toBe('stopped')
+
+  // A new run under an ended bar's title has no owner until it names one.
+  await set({ title: 'Sync', minutes_left: 60, task_id: 'b4' })
+  await set({ title: 'Sync', state: 'done' })
+  const again = await set({ title: 'Sync', minutes_left: 60 })
+  expect(again.result).toMatch(/cannot see the job end/)
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b4' })
+  expect(saved(fileFor('Sync', 'session-a')).state).toBe('running')
+})
+
+test('a new estimate without a percent keeps the bar where the clock moved it', async ($, on) => {
+  const { clock, folder } = engine(on, {})
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const set = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__nudgewhen__set_progress', ...input } as never)
+  const saved = () => JSON.parse(folder.files[fileFor('Upload', 'session-a')] ?? '{}') as Record<string, unknown>
+
+  await set({ title: 'Upload', minutes_left: 60, percent: 10 })
+  await clock.advance(30 * MINUTE)
+  await set({ title: 'Upload', minutes_left: 60 })
+  expect(saved().guessed).toBe(true)
+  expect(Math.round(Number(saved().ratio) * 100)).toBe(55)
+
+  await set({ title: 'Upload', minutes_left: 60, percent: 20 })
+  expect(saved().ratio).toBe(0.2)
+  expect(saved().guessed).toBeUndefined()
 })
 
 test('a process Claude named that ends is written down, with its end only when it was seen running', async ($, on) => {
