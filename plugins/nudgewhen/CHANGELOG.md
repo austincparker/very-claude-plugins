@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0]
+
+### Added
+
+- Progress bars: a box above the prompt, at the right, with a bar, the percent and the time left for each job of ten minutes or more that writes a file to `~/.claude/nudgewhen/progress/`. The `progress_bars` setting turns it off.
+
 ## [0.8.0]
 
 ### Fixed

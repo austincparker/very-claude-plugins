@@ -33,6 +33,39 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 
 Claude gets a `nudge` tool that sets, lists and cancels nudges one at a time, so plain requests work. It also gets a `set_goal` tool that runs `/goal <condition>` when the turn ends, replacing any active goal; the condition takes up to 4,000 characters. Cancelling all of them takes your own `/nudge cancel all`. Nudge text is cut to 200 characters with control characters removed, and you can keep up to 100 nudges.
 
+## Progress bars
+
+A backup, a build or a download that takes ten minutes or more can show a bar in a small box above the prompt, at the right: its name, the percent done, the bar and the time left.
+
+```text
+╭──────────────────────────────────────╮
+│ Photo backup                     42% │
+│ ████████▍░░░░░░░░░░░     2h 10m left │
+╰──────────────────────────────────────╯
+```
+
+A job reports by writing one small JSON file, `<name>.json`, to `~/.claude/nudgewhen/progress/` (or `$CLAUDE_CONFIG_DIR/nudgewhen/progress/`), and writing it again as it moves, at least once every few minutes. nudgewhen reads the folder every 15 seconds in each open session. It runs no command for the bars, and nothing in the files leaves your machine.
+
+```sh
+d=~/.claude/nudgewhen/progress; mkdir -p "$d"
+printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.photos.tmp" && mv "$d/.photos.tmp" "$d/photos.json"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `title` | the job's name; required |
+| `state` | `running` (the default), `waiting`, `paused`, `done` or `failed` |
+| `ratio` | how much is done, from 0 to 1; leave it out when nobody knows |
+| `eta_s` | seconds left, when the job has its own estimate |
+| `started` | when it started, in seconds since 1970 |
+| `note` | a few words, shown in place of the bar while there is no `ratio` |
+
+- **Time left** is the job's own `eta_s`, or else worked out from its speed, with recent progress counting for more. With `started` the first estimate is there right away, and a job shorter than ten minutes stays out of the box.
+- **No news:** when a running job's file has not been written for five minutes, the bar says `no news 12m` and drops the time left. A day after its last write the job leaves the box.
+- **Finished:** `done` stays for ten minutes and `failed` for an hour. nudgewhen never deletes the files; remove yours when you are finished with it.
+- **Where it shows:** Claude Code's fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, and it covers the transcript beneath it.
+- As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. A file over 4 KB is skipped.
+
 ## Settings
 
 Install asks for these; change them later in `/config`. **Nudge sessions when idle?** takes effect when the next session starts.
@@ -51,6 +84,7 @@ Install asks for these; change them later in `/config`. **Nudge sessions when id
 | Ghostty titles (`titles`) | on | `on` sets the Ghostty tab and window titles at session start (only when a role, a set or a stored title exists); `off` leaves them alone |
 | Status line segments (`status_segments`) | `sit,bed,hosted` | what the status line shows, in order |
 | Nudge sessions when idle? (`idle_nudge`) | off | run the idle check when a session sits idle holding background work |
+| Progress bars (`progress_bars`) | on | show a bar above the prompt, at the right, for each long job that writes a progress file; see Progress bars |
 | Status line (`status_line`) | off | `off`, `wrap` or `only`; see Status line replacement |
 
 An invalid time, range or day list falls back to its default and a toast says so once. Empty means always (work hours, work days) or none (quiet hours). Times are 24-hour and local; ranges may cross midnight.
