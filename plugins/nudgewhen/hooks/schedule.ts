@@ -120,6 +120,7 @@ export function parseWhen(input: string, now: number): When | string {
   if ((m = /^by\s+/i.exec(s))) {
     const by = parseBy(s.slice(m[0].length), now)
     if (!by) return `I couldn't read the deadline in "${s}". Try "by 17:30 ship it", "by fri 17:00 ship it" or "by in 3h ship it".`
+    if (typeof by === 'string') return by
     if (by.at - now > MAX_MS) return TOO_FAR
     return withText({ due: nextBefore(by.at, now), by: by.at, setAt: now }, by.rest)
   }
@@ -131,8 +132,8 @@ export function parseWhen(input: string, now: number): When | string {
   return USAGE
 }
 
-/** A deadline's time: `in 3h`, `17:30`, `tomorrow 9:00` or `fri 17:00`. */
-function parseBy(input: string, now: number): { at: number; rest: string } | null {
+/** A deadline's time: `in 3h`, `17:30`, `tomorrow 9:00` or `fri 17:00`; or says why it cannot be one. */
+function parseBy(input: string, now: number): { at: number; rest: string } | string | null {
   const after = /^in\s+/i.exec(input)
   if (after) {
     const dur = parseDuration(input.slice(after[0].length))
@@ -144,7 +145,13 @@ function parseBy(input: string, now: number): { at: number; rest: string } | nul
   const today = new Date(now).getDay()
   const name = day?.[1]?.toLowerCase()
   const days = name === undefined ? undefined : name === 'today' ? [today] : name === 'tomorrow' ? [(today + 1) % 7] : parseDays(day?.[2] ?? '')
-  return days === null ? null : { at: nextAt(time.hhmm, now, days), rest: time.rest }
+  if (days === null) return null
+  const at = nextAt(time.hhmm, now, days)
+  // With `today` as the only day, a time already gone would land a week out.
+  if (name === 'today' && new Date(at).toDateString() !== new Date(now).toDateString()) {
+    return `${time.hhmm} today has already passed. Try "by tomorrow ${time.hhmm} ..." or a later time.`
+  }
+  return { at, rest: time.rest }
 }
 
 /** The next nudge before a deadline: halfway to it, or at the time itself once half would be under `CLOSE_MS`. */

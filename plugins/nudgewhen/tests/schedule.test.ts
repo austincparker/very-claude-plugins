@@ -69,6 +69,7 @@ test('afterFiring: a one-shot is gone, a repeat skips what it missed', async () 
 test('by: a deadline at a clock time, on a day or after a while', async () => {
   const cases: [string, number][] = [
     ['by 17:30 ship it', at(17, 30)],
+    ['by today 17:30 ship it', at(17, 30)],
     ['by 9:00 ship it', at(9, 0, 1)],
     ['by tomorrow 9:00 ship it', at(9, 0, 1)],
     ['by tomorrow at 5pm ship it', at(17, 0, 1)],
@@ -79,6 +80,7 @@ test('by: a deadline at a clock time, on a day or after a while', async () => {
   for (const [input, by] of cases) expect(when(input)).toEqual({ due: NOON + (by - NOON) / 2, by, setAt: NOON, text: 'ship it' })
   expect(when('by in 2m ship it').due).toBe(NOON + 2 * MINUTE)
   expect(parseWhen('by someday ship it', NOON)).toMatch(/couldn't read the deadline/)
+  for (const input of ['by today 9:00 ship it', 'by today 12:00 ship it']) expect(parseWhen(input, NOON)).toMatch(/today has already passed/)
   expect(parseWhen('by 17:30', NOON)).toMatch(/What should the nudge say/)
   expect(parseWhen('by in 400d ship it', NOON)).toMatch(/more than a year/)
 })
