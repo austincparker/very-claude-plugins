@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cmd=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["Stop"][0]["hooks"][0]["command"])' "$here/../hooks/hooks.json")
 grep -q "NUDGEWHEN_IDLE_DIR" "$here/../hooks/idle.ts"
 grep -q -F "nudgewhen-idle-\${idle.sessionId}.json" "$here/../hooks/idle.ts"
-# Every shipped skill's name must match its directory and be <descriptor>-nudge, and the runtime test must list its plugin command <plugin>:<skill name>.
+# Every shipped skill's name must match its directory. A skill that nudges must be <descriptor>-nudge, and the runtime test must list its plugin command <plugin>:<skill name>; progress-bar shows a bar and never nudges.
 skill_dir="$here/../skills"
 plugin=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$here/../.claude-plugin/plugin.json")
 found=0
@@ -15,7 +15,7 @@ for d in "$skill_dir"/*/; do
   skill=$(basename "$d")
   found=$((found + 1))
   grep -q -x -F "name: $skill" "$d/SKILL.md" || { echo "FAIL: SKILL.md name is not $skill" >&2; exit 1; }
-  case "$skill" in *-nudge) ;; *) echo "FAIL: skill $skill is not named <descriptor>-nudge" >&2; exit 1 ;; esac
+  case "$skill" in progress-bar) continue ;; *-nudge) ;; *) echo "FAIL: skill $skill is not named <descriptor>-nudge" >&2; exit 1 ;; esac
   grep -q -F "$plugin:$skill" "$here/idle.test.ts" || { echo "FAIL: idle.test.ts has no command $plugin:$skill" >&2; exit 1; }
 done
 [ "$found" -gt 0 ] || { echo "FAIL: no skill in $skill_dir" >&2; exit 1; }
