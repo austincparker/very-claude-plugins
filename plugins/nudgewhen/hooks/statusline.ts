@@ -52,10 +52,10 @@ export function isLauncher(v: unknown): boolean {
   return typeof cmd === 'string' && ['wrap', 'only'].some(mode => cmd.includes(`/bin/statusline ${mode} "${STATE_DIR}" `))
 }
 
-/** The directory the launcher reads segment files from, as its shell expands STATE_DIR; null when neither variable is set. */
-export function stateDir(cfg: string | undefined, home: string | undefined): string | null {
-  if (cfg) return `${cfg}/nudgewhen/status`
-  return home ? `${home}/.claude/nudgewhen/status` : null
+/** The directory nudgewhen keeps `name` files in: `status` is the one the launcher reads, as its shell expands STATE_DIR. Null when neither variable is set. */
+export function stateDir(cfg: string | undefined, home: string | undefined, name = 'status'): string | null {
+  if (cfg) return `${cfg}/nudgewhen/${name}`
+  return home ? `${home}/.claude/nudgewhen/${name}` : null
 }
 
 /** The segment file: a version and time stamp, the order line, then one `name<TAB>text` row per non-empty text. */

@@ -39,6 +39,7 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
+import { carryBars, endProgress, forgetTitles, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -95,6 +96,8 @@ const fresh = () => ({
   source: undefined as Source | undefined,
   probedAt: 0,
   sessionId: '',
+  /** The session a /clear ended, until the next tick learns the new id. */
+  clearedFrom: '',
   cwd: '',
   lastAgentNudge: 0,
   lastStatus: undefined as string | undefined,
@@ -655,11 +658,31 @@ async function redraw($: EngineInterface) {
   }
 }
 
+/**
+ * A /clear or a /resume gives the running process a new session, with no session.start: takes up its id, and
+ * after a /clear the titles and bars of the one it ended.
+ */
+async function followSession($: EngineInterface) {
+  state.sessionId = await $.session.id()
+  const from = state.clearedFrom
+  if (from === '' || from === state.sessionId) return
+  // A failed carry must not stop the caller, which has nudges to fire; `clearedFrom` stays set, so the next call retries.
+  try {
+    await carryTitles($, from, state.sessionId)
+    await carryBars($, from, state.sessionId)
+    state.clearedFrom = ''
+  } catch (err) {
+    $.ui.log(`nudgewhen: ${logText(err)}`, { to: 'debug' })
+  }
+}
+
 async function tick($: EngineInterface) {
   if (state.isBusy) return
   state.isBusy = true
   const stop = state.stop
   try {
+    void refreshProgress($)
+    await followSession($)
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
@@ -991,6 +1014,19 @@ function readTitleMap(v: unknown): Record<string, TitleEntry> {
   return out
 }
 
+/** Gives the session a /clear started the titles stored for the one it ended; that one keeps them for a resume. */
+async function carryTitles($: EngineInterface, from: string, to: string) {
+  await locked(async () => {
+    const map = readTitleMap(await $.store.get('titles'))
+    const held = map[from]
+    if (held === undefined || map[to] !== undefined) return
+    map[to] = held
+    const ids = Object.keys(map)
+    for (const id of ids.slice(0, Math.max(0, ids.length - TITLES_MAX))) delete map[id]
+    await $.store.set('titles', map)
+  })
+}
+
 /** The tab and window titles this session wants: the stored pair first, then NUDGEWHEN_ROLE and NUDGEWHEN_SET. */
 async function wantedTitles($: EngineInterface): Promise<TitleEntry> {
   const stored = readTitleMap(await $.store.get('titles'))[state.sessionId]
@@ -1037,6 +1073,8 @@ async function titleCommand($: EngineInterface, arg: string): Promise<string> {
     const v = 'on' in p ? 'on' : 'off'
     return (await setting($, 'titles', v)) ?? `Titles are now ${v}.`
   }
+  // Right after a /clear no tick has run yet, and the titles below are this session's.
+  await followSession($)
   if ('show' in p) {
     const t = await wantedTitles($)
     return `Tab title: ${t.role || '(none)'}. Window title: ${t.set || '(none)'}. Titles are ${state.cfg.titles ? 'on' : 'off'}.`
@@ -1187,6 +1225,7 @@ export const register: Register = (on, options) => {
   registerStatusLine(on, options)
   registerIdle(on, options)
   registerGoal(on)
+  registerProgress(on, options)
 
   on('session.start', async ($, e, next) => {
     state.sessionId = await $.session.id()
@@ -1219,6 +1258,7 @@ export const register: Register = (on, options) => {
       state.stop?.()
       const timer = $.clock.every(TICK_MS, () => void track(tick($)))
       state.stop = () => timer.cancel()
+      await startProgress($)
       void track(tick($))
       if (e.surface === null || e.surface === 'terminal') void applyTitles($).catch(() => undefined)
     }
@@ -1226,6 +1266,17 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      // The process goes on with no session.start, so the timer and the bars go on too.
+      // A resumed session has titles of its own; a cleared one takes these along.
+      state.clearedFrom = e.reason === 'clear' ? state.clearedFrom || e.sessionId : ''
+      if (e.reason === 'resume') forgetTitles()
+      endGoal()
+      await endIdle($).catch(() => undefined)
+      return next(e)
+    }
+    // On `unload` the session and its background tasks go on, so their bars do too.
+    if (e.reason !== 'unload') await endProgress($).catch(() => undefined)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined
@@ -1265,6 +1316,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     await noteInput($).catch(() => undefined)
+    await noteTask($, e.origin?.kind, e.text).catch(() => undefined)
     return next(e)
   })
 

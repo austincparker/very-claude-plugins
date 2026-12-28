@@ -6,12 +6,24 @@ import { MINUTE } from '../hooks/schedule'
 
 const TOOL = 'mcp__nudgewhen__nudge'
 
+/** A store that refuses to write the keys `isBroken` names. */
+function failingStore(on: On, entries: Record<string, unknown>, isBroken: (key: string) => boolean) {
+  const store = new Map(Object.entries(entries))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    if (isBroken(e.key)) throw new Error('store is full')
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+}
+
 /** Stands for the engine beneath the mod: a machine idle for `idleMs`, and a record of what the mod showed. */
-function world(on: On, now: number, entries: Record<string, unknown> = {}, idleMs = 1000) {
+function world(on: On, now: number, entries: Record<string, unknown> = {}, idleMs = 1000, session = () => 'session-a', isBroken?: (key: string) => boolean) {
   const clock = mock.clock(on, { now })
-  mock.store(on, entries)
+  if (isBroken) failingStore(on, entries, isBroken)
+  else mock.store(on, entries)
   const shown = { toasts: [] as string[], notified: [] as string[], status: undefined as string | undefined }
-  on('session.id', () => ({ value: 'session-a' }))
+  on('session.id', () => ({ value: session() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__nudgewhen__${e.name}` } }))
@@ -73,6 +85,62 @@ test('/nudge sets a nudge that fires on time, then lists empty', async ($, on) =
 
   await clock.advance(11 * MINUTE)
   expect(shown.status).toBe(undefined)
+})
+
+for (const reason of ['clear', 'resume'] as const) {
+  test(`a nudge set before a ${reason} still fires`, async ($, on) => {
+    const { clock, shown } = world(on, localAt(12))
+    on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await nudge($, 'in 1m stretch')
+    await $.session.end({ reason, sessionId: 'session-a', resume: { id: 'session-a' } })
+    await clock.advance(75_000)
+    expect(shown.toasts).toEqual(['nudge: stretch'])
+  })
+}
+
+test('titles go with a /clear to the new session', async ($, on) => {
+  let id = 'session-a'
+  const { clock } = world(on, localAt(12), {}, 1000, () => id)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'title role builder')
+  await $.session.end({ reason: 'clear', sessionId: id, resume: { id } })
+  id = 'session-b'
+  await clock.advance(30_000)
+  expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
+})
+
+test('a nudge still fires when the titles cannot be carried over a /clear', async ($, on) => {
+  let id = 'session-a'
+  let isStoreBroken = false
+  const { clock, shown } = world(on, localAt(12), {}, 1000, () => id, key => isStoreBroken && key === 'titles')
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'title role builder')
+  await nudge($, 'in 1m stretch')
+  await $.session.end({ reason: 'clear', sessionId: id, resume: { id } })
+  id = 'session-b'
+  isStoreBroken = true
+  await clock.advance(75_000)
+  expect(shown.toasts).toEqual(['nudge: stretch'])
+  isStoreBroken = false
+  await clock.advance(30_000)
+  expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
+})
+
+test('a title command right after a /clear leaves the ended session its titles',async ($, on) => {
+  let id = 'session-a'
+  world(on, localAt(12), {}, 1000, () => id)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'title role builder')
+  await $.session.end({ reason: 'clear', sessionId: id, resume: { id } })
+  id = 'session-b'
+  await nudge($, 'title clear')
+  await $.session.end({ reason: 'resume', sessionId: id, resume: { id } })
+  id = 'session-a'
+  expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
 })
 
 test('/nudge cancels by id and refuses an unknown one', async ($, on) => {
