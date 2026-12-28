@@ -154,10 +154,10 @@ function parseBy(input: string, now: number): { at: number; rest: string } | str
   return { at, rest: time.rest }
 }
 
-/** The next nudge before a deadline: halfway to it, or at the time itself once half would be under `CLOSE_MS`. */
+/** The next nudge before a deadline: halfway to it, or at the time itself once half would be under `CLOSE_MS`, give or take a late tick. */
 function nextBefore(by: number, now: number): number {
   const half = Math.round((by - now) / 2)
-  return half < CLOSE_MS ? by : now + half
+  return half < CLOSE_MS - MINUTE / 2 ? by : now + half
 }
 
 /** What a deadline's nudge says: how long is left, more bluntly in the last quarter and once it has passed. */
@@ -165,6 +165,8 @@ export function deadlineText(n: Nudge, now: number): string {
   if (n.by === undefined) return n.text
   const left = n.by - now
   const done = `Done? /nudge cancel ${n.id}`
+  // The last nudge ends the deadline, so there is nothing left to cancel.
+  if (left <= -OVER_MS) return `${span(-left)} over: ${n.text}`
   if (left <= -MINUTE) return `${span(-left)} over: ${n.text}. ${done}`
   if (left < MINUTE) return `Time's up: ${n.text}. ${done}`
   return `${isClose(n, now) ? 'Only ' : ''}${span(left)} left: ${n.text}`

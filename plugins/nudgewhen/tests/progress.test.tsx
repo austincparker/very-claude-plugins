@@ -350,6 +350,12 @@ test('with little room, a close deadline and a running job come before far-off d
   expect(await ui.find({ type: 'Text', text: /Photo backup/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Far/ })).toBeUndefined()
   await ui.unmount()
+  const reply = await $.command.run({ command: 'nudge', args: 'cancel 3', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(reply.text).toBe('Cancelled #3: Near')
+  await clock.advance(100)
+  const after = await $.ui.mount(site())
+  expect(await after.find({ type: 'Text', text: /Near/ })).toBeUndefined()
+  await after.unmount()
 })
 
 test('a long job with no start keeps its bar to the end', async ($, on) => {

@@ -43,7 +43,7 @@ A deadline is a nudge that gets pushier. Set for 3 hours from now, it nudges wit
 - In the last quarter of its time the text turns to `Only 23m left`, the toast stays for a minute and its bar changes color.
 - Once it has passed it says how far over you are, every ten minutes for an hour, then stops.
 - `/nudge cancel <id>` ends it when the work is done. Claude can cancel it too, when you say so.
-- Snooze, pause, quiet hours and work hours hold it like any other nudge.
+- Snooze, pause and quiet hours hold it like any other nudge.
 - It belongs to you, not to one session: it shows in every open session and one of them nudges.
 
 ## Progress bars
@@ -135,7 +135,7 @@ Add your own lines with `/nudge line add <kind> <text>`, see them with `/nudge l
 | Kind | Used for | Example line |
 | --- | --- | --- |
 | `break` | the break toast when an agent launches | `{minutes} minutes in your chair. Stand up.` |
-| `reminder` | your own `/nudge in`, `at` and `every` reminders | `Remember this? {text}` |
+| `reminder` | your own `/nudge in`, `at`, `every` and `by` reminders | `Remember this? {text}` |
 | `ci` | hosted CI nudges | `Pipeline shit the bed: {text}` |
 | `review` | hosted review requests and reviews | `Somebody wants your opinion: {text}` |
 | `landed` | hosted pull request landed nudges | `Merged: {text}` |

@@ -100,6 +100,10 @@ test('a deadline nudges sooner each time, then every ten minutes for an hour', a
   expect(said[1]).toBe('Only 30m left: ship it')
   expect(said[4]).toBe("Time's up: ship it. Done? /nudge cancel 4")
   expect(said[5]).toBe('10m over: ship it. Done? /nudge cancel 4')
+  expect(said.at(-1)).toBe('1h over: ship it')
+  // A nudge that fires on a late tick still leaves room for the one five minutes before the time.
+  const late = NOON + 10 * MINUTE + 15_000
+  expect(afterFiring({ id: 5, ...when('by in 20m ship it') }, late)[0]?.due).toBeLessThan(NOON + 16 * MINUTE)
 })
 
 test('a deadline is close in its last quarter, and a list row names it and its next nudge', async () => {

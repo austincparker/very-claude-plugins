@@ -85,7 +85,7 @@ const TOOL_DESCRIPTION = [
   "Sets, lists or cancels the person's nudges: reminders that show in Claude Code and as a desktop notification when due.",
   'Use it when they ask to be reminded or nudged later.',
   "`when` takes 'in 20m', 'in 1h30m', 'at 17:30', 'at 5pm', 'every 45m', 'every day at 9:00', 'every weekday at 9:00' or 'every mon,wed,fri at 9:00', with `text` saying what to nudge about.",
-  "For a deadline pass `when` as 'by 17:30', 'by tomorrow 9:00', 'by fri 17:00' or 'by in 3h': its nudges come sooner and sooner as it nears, and it counts down in the box above the prompt. Cancel it once the work is done.",
+  "For a deadline pass `when` as 'by 17:30', 'by tomorrow 9:00', 'by fri 17:00' or 'by in 3h': its nudges come sooner and sooner as it nears, and it counts down in the box above the prompt. Cancel it when they say the work is done.",
   '`when` and `text` go together: pass both to set a nudge.',
   "Pass `cancel` with a nudge's id to cancel that one; cancelling them all is the person's own /nudge cancel all. Pass nothing to list the nudges.",
 ].join(' ')
@@ -708,7 +708,7 @@ async function list($: EngineInterface, now: number): Promise<string> {
 async function add($: EngineInterface, input: string, now: number): Promise<string> {
   const when = parseWhen(input, now)
   if (typeof when === 'string') return when
-  return locked(async () => {
+  const reply = await locked(async () => {
     const nudges = readNudges(await $.store.get('nudges'))
     if (nudges.length >= NUDGES_MAX) return `You already have ${NUDGES_MAX} nudges. Cancel some first.`
     const id = Math.max(num(await $.store.get('nextId')) ?? 0, ...nudges.map(n => n.id)) + 1
@@ -717,10 +717,14 @@ async function add($: EngineInterface, input: string, now: number): Promise<stri
     await $.store.set('nudges', [...nudges, nudge])
     return `${nudge.by === undefined ? `Nudge #${id} set for` : `Deadline #${id} set:`} ${describe(nudge, now)}: ${nudge.text}`
   })
+  void refreshProgress($)
+  return reply
 }
 
-function cancel($: EngineInterface, which: string): Promise<string> {
-  return locked(() => cancelNow($, which))
+async function cancel($: EngineInterface, which: string): Promise<string> {
+  const reply = await locked(() => cancelNow($, which))
+  void refreshProgress($)
+  return reply
 }
 
 async function cancelNow($: EngineInterface, which: string): Promise<string> {
