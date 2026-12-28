@@ -325,7 +325,10 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
     const seen = new Map<string, number>()
     const gone = new Map<string, number>()
     const ends: [Job, number | null][] = []
-    const rows: Row[] = readNudges(await $.store.get('nudges')).flatMap(n => deadlineRow(n, now) ?? [])
+    const deadlines = readNudges(await $.store.get('nudges'))
+      .toSorted((a, b) => (a.by ?? 0) - (b.by ?? 0))
+      .flatMap(n => deadlineRow(n, now) ?? [])
+    const rows: Row[] = []
     for (const read of jobs) {
       let job = read
       if (isWatched(read) && dead.has(read.pid ?? 0)) {
@@ -350,7 +353,9 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
     progress.gone = gone
     progress.jobs = new Map(jobs.map(j => [j.id, j]))
     progress.paces = paces
-    progress.rows = byNeed(rows)
+    // Room runs out from the end, so a deadline still far off comes after the jobs.
+    const isFar = (r: Row) => r.tone === 'live'
+    progress.rows = byNeed([...deadlines.filter(r => !isFar(r)), ...rows, ...deadlines.filter(isFar)])
     const dir = ends.length === 0 ? null : await folder($)
     if (dir !== null) {
       await Promise.allSettled(

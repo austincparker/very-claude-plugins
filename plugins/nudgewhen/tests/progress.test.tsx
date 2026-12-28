@@ -339,6 +339,19 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   await empty.unmount()
 })
 
+test('with little room, a close deadline and a running job come before far-off deadlines', async ($, on) => {
+  const by = (id: number, text: string, left: number) => ({ id, text, due: NOW + left, by: NOW + left, setAt: NOW - HOUR })
+  const nudges = [by(1, 'Far one', 20 * HOUR), by(2, 'Far two', 21 * HOUR), by(3, 'Near', 5 * MINUTE)]
+  const { clock } = engine(on, { 'a.json': PHOTOS }, { nudges })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  const ui = await $.ui.mount(site())
+  expect(await ui.find({ type: 'Text', text: /Near/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Photo backup/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Far/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('a long job with no start keeps its bar to the end', async ($, on) => {
   const { clock } = engine(on, { 'a.json': JSON.stringify({ title: 'Upload', eta_s: 3600 }) })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
