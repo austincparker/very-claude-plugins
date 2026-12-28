@@ -40,7 +40,7 @@ Give each to a detached owner that outlives the session: a `nohup` or `setsid` s
 - The owner runs every gate the session would have run, in order, and stops and records on any failure.
 - An owner script on this host that will run for ten minutes or more can show its progress: have it write its own progress file, as the `progress-bar` skill says under "A job that can measure itself", with its `pid`, the time left at each write as `eta_s` (your estimate less the time since `started`, below zero once past it), no `ratio` unless the script measures one, and `done` or `failed` on every way out. Set no bar for an owner with no local process (CI, auto-merge, a hosted scheduler): no session would be left to end it.
 - Start the owner first and confirm it runs (its pid, its first log line). Then stop the in-session copy: stop the task, delete the cron.
-- End any progress bar this session set for the wait: call `set_progress` with the same `title` and `state` set to `stopped`. The owner's own file is the only bar that follows the job from here.
+- End a progress bar this session set for the wait when its job was the in-session copy just stopped, or when nothing on this host can end it: call `set_progress` with the same `title` and `state` set to `stopped`. Keep a `pid` bar whose process still runs, such as a detached job the new owner only waits on: it ends when the job does.
 - When a nudge started this run, it already listed the waits in its toast; start from that list and confirm each against the session's own tasks.
 
 ## 6. Record
