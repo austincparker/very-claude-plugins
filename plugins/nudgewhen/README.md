@@ -6,6 +6,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 - **Bedtime.** Past your bedtime the status line says it's time to wrap up.
 - **Your own nudges.** `/nudge in 20m check the deploy`, or ask Claude: "remind me at 5pm to send the invoice." Due nudges show as a toast, in the status line and as a terminal notification (a desktop banner in terminals that send one).
 - **Progress bars.** A job of ten minutes or more shows a bar, the percent done and the time left in a small box above the prompt. On by default; Claude gives its best guess when it starts a long job, and the bar counts down by itself until the job ends.
+- **Deadlines.** `/nudge by 17:30 ship it` nudges halfway there, then halfway again until the time itself, and every ten minutes for an hour once it has passed. In its last day it counts down in the same box as the progress bars.
 - **Idle nudge.** A session left holding background work can ask itself whether it needs to stay open, and hand off what a script can finish. Off by default.
 
 ## Install
@@ -20,6 +21,7 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 | --- | --- |
 | `/nudge in 20m <text>` | one nudge, 20 minutes from now (`45s`, `1h30m`, `2 days` work too) |
 | `/nudge at 17:30 <text>` | one nudge at a clock time (`5pm` works) |
+| `/nudge by 17:30 <text>` | a deadline: nudges come sooner and sooner as it nears (`by tomorrow 9:00`, `by fri 17:00`, `by in 3h` work too) |
 | `/nudge every 45m <text>` | a repeating nudge |
 | `/nudge every day at 9:00 <text>` | a daily nudge |
 | `/nudge every weekday at 9:00 <text>` | a nudge on Monday to Friday |
@@ -33,6 +35,16 @@ Nudges inside Claude Code: take a break, go to bed, and any reminder you set.
 | `/nudge resume` | end a snooze or pause |
 
 Claude gets a `nudge` tool that sets, lists and cancels nudges one at a time, so plain requests work. It also gets a `set_goal` tool that runs `/goal <condition>` when the turn ends, replacing any active goal; the condition takes up to 4,000 characters. Cancelling all of them takes your own `/nudge cancel all`. Nudge text is cut to 200 characters with control characters removed, and you can keep up to 100 nudges.
+
+## Deadlines
+
+A deadline is a nudge that gets pushier. Set for 3 hours from now, it nudges with 1h 30m left, then 45m, 23m, 11m, 6m, and at the time itself.
+
+- In the last quarter of its time the text turns to `Only 23m left`, the toast stays for a minute and its bar changes color.
+- Once it has passed it says how far over you are, every ten minutes for an hour, then stops.
+- `/nudge cancel <id>` ends it when the work is done. Claude can cancel it too, when you say so.
+- Snooze, pause, quiet hours and work hours hold it like any other nudge.
+- It belongs to you, not to one session: it shows in every open session and one of them nudges.
 
 ## Progress bars
 
