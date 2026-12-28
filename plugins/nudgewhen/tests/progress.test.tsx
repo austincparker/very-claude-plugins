@@ -80,10 +80,21 @@ test('with no pace yet, the first progress sets it whole', () => {
 test('a job that waited is timed from when it went on', () => {
   // Three hours of waiting, then one percent a minute.
   const startedAt = NOW - 3 * HOUR
-  for (const state of ['waiting', 'paused'] as const) {
+  // It goes on where it stood, or further than it last said.
+  for (const [state, from, left] of [
+    ['waiting', 0.2, 79],
+    ['paused', 0.2, 79],
+    ['waiting', 0.3, 69],
+    ['paused', 0.3, 69],
+  ] as const) {
+    // The last idle reading is one tick before the first running one.
     const idle = nextPace(job({ state, ratio: 0.2, startedAt }), undefined, NOW)
-    const moved = job({ ratio: 0.21, startedAt, writtenAt: NOW + MINUTE })
-    expect(Math.round((timeLeft(moved, nextPace(moved, idle, NOW + MINUTE), NOW + MINUTE) ?? 0) / MINUTE)).toBe(79)
+    const went = job({ ratio: from, startedAt, writtenAt: NOW + 14_000 })
+    const resumed = nextPace(went, idle, NOW + 15_000)
+    expect(timeLeft(went, resumed, NOW + 15_000)).toBe(null)
+    const moved = job({ ratio: from + 0.01, startedAt, writtenAt: went.writtenAt + MINUTE })
+    const at = moved.writtenAt
+    expect(Math.round((timeLeft(moved, nextPace(moved, resumed, at), at) ?? 0) / MINUTE)).toBe(left)
   }
 })
 

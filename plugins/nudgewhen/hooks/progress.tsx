@@ -51,9 +51,10 @@ export type Job = {
 
 /**
  * `perMs` is the share of the job done per millisecond, recent progress counting for more.
- * `isIdle` marks a job that is waiting or paused, whose time since it started says nothing of its speed.
+ * `isIdle` marks a job that is waiting or paused. `isResumed` marks where one stood when it went on: its time
+ * since it started says nothing of its speed.
  */
-export type Pace = { ratio: number; at: number; perMs: number; isIdle?: boolean }
+export type Pace = { ratio: number; at: number; perMs: number; isIdle?: boolean; isResumed?: boolean }
 
 export type Row = {
   id: string
@@ -135,6 +136,8 @@ export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | 
   if (job.state === 'waiting' || job.state === 'paused') return { ratio: job.ratio ?? last?.ratio ?? 0, at: now, perMs: 0, isIdle: true }
   if (job.state !== 'running' || job.ratio === null) return undefined
   const age = job.startedAt === null ? 0 : now - job.startedAt
+  // What was gained while idle took no known time, so the speed is measured from the next report.
+  if (last?.isIdle || (last?.isResumed && job.ratio < last.ratio)) return { ratio: job.ratio, at: job.writtenAt, perMs: 0, isResumed: true }
   if (last === undefined || job.ratio < last.ratio) {
     const perMs = age > 0 ? job.ratio / age : 0
     return { ratio: job.ratio, at: perMs > 0 ? now : job.writtenAt, perMs }
@@ -142,7 +145,7 @@ export function nextPace(job: Job, last: Pace | undefined, now: number): Pace | 
   if (last.perMs === 0) {
     const since = job.writtenAt - last.at
     if (job.ratio === last.ratio || since <= 0) return last
-    return { ratio: job.ratio, at: now, perMs: age > 0 && !last.isIdle ? job.ratio / age : (job.ratio - last.ratio) / since }
+    return { ratio: job.ratio, at: now, perMs: age > 0 && !last.isResumed ? job.ratio / age : (job.ratio - last.ratio) / since }
   }
   const dt = now - last.at
   if (dt <= 0) return last
