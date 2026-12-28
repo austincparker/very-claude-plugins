@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bar, byNeed, checkProgress, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
+import { bar, byNeed, checkProgress, deadlineRow, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
 import type { Job } from '../hooks/progress'
 import { MINUTE } from '../hooks/schedule'
 
@@ -193,6 +193,19 @@ test('a job that is moving comes before one that is over', () => {
   expect(byNeed(rows).map(r => r.id)).toEqual(['running', 'failed', 'waiting', 'done'])
 })
 
+test('a deadline in its last day is a row that turns close, then over', () => {
+  const n = { id: 3, text: 'Ship it', due: NOW, by: NOW + 4 * HOUR, setAt: NOW }
+  const seen = (now: number) => {
+    const r = deadlineRow(n, now)
+    return r && [r.title, r.ratio, r.right, r.tone]
+  }
+  expect(seen(NOW)).toEqual(['Ship it', 0, '4h left', 'live'])
+  expect(seen(NOW + 3 * HOUR)).toEqual(['Ship it', 0.75, '1h left', 'soon'])
+  expect(seen(NOW + 4 * HOUR + 5 * MINUTE)).toEqual(['Ship it', 1, '5m over', 'failed'])
+  expect(seen(NOW - 21 * HOUR)).toBe(null)
+  expect(deadlineRow({ id: 1, text: 'x', due: NOW }, NOW)).toBe(null)
+})
+
 test('roughly rounds to what an estimate can claim', () => {
   expect([20_000, 90_000, 134 * MINUTE, 659 * MINUTE].map(roughly)).toEqual(['<1m', '2m', '2h 10m', '11h'])
 })
@@ -324,6 +337,25 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   const empty = await $.ui.mount(site())
   expect((await empty.find({ type: 'Text' }))?.text).toBe('engine')
   await empty.unmount()
+})
+
+test('with little room, a close deadline and a running job come before far-off deadlines', async ($, on) => {
+  const by = (id: number, text: string, left: number) => ({ id, text, due: NOW + left, by: NOW + left, setAt: NOW - HOUR })
+  const nudges = [by(1, 'Far one', 20 * HOUR), by(2, 'Far two', 21 * HOUR), by(3, 'Near', 5 * MINUTE)]
+  const { clock } = engine(on, { 'a.json': PHOTOS }, { nudges })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  const ui = await $.ui.mount(site())
+  expect(await ui.find({ type: 'Text', text: /Near/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Photo backup/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Far/ })).toBeUndefined()
+  await ui.unmount()
+  const reply = await $.command.run({ command: 'nudge', args: 'cancel 3', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(reply.text).toBe('Cancelled #3: Near')
+  await clock.advance(100)
+  const after = await $.ui.mount(site())
+  expect(await after.find({ type: 'Text', text: /Near/ })).toBeUndefined()
+  await after.unmount()
 })
 
 test('a long job with no start keeps its bar to the end', async ($, on) => {

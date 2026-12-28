@@ -87,6 +87,25 @@ test('/nudge sets a nudge that fires on time, then lists empty', async ($, on) =
   expect(shown.status).toBe(undefined)
 })
 
+test('a deadline nudges until it is cancelled', async ($, on) => {
+  const { clock, shown } = world(on, localAt(12))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect((await nudge($, 'by in 20m ship it')).text).toBe('Deadline #1 set: by 12:20 (in 20m), next nudge 12:10: ship it')
+
+  await clock.advance(10 * MINUTE + 15_000)
+  expect(shown.toasts).toEqual(['nudge: 10m left: ship it'])
+  await clock.advance(10 * MINUTE)
+  expect(shown.notified[1]).toMatch(/^Only 5m left: ship it/)
+  expect(shown.notified.at(-1)).toMatch(/^Time's up: ship it/)
+  await clock.advance(11 * MINUTE)
+  expect(shown.notified.at(-1)).toMatch(/^1\dm over: ship it/)
+
+  await nudge($, 'cancel 1')
+  const count = shown.notified.length
+  await clock.advance(30 * MINUTE)
+  expect(shown.notified.length).toBe(count)
+})
+
 for (const reason of ['clear', 'resume'] as const) {
   test(`a nudge set before a ${reason} still fires`, async ($, on) => {
     const { clock, shown } = world(on, localAt(12))

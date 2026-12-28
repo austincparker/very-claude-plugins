@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.0]
+
+### Added
+
+- Deadlines: `/nudge by 17:30 ship it` (or `by tomorrow 9:00`, `by fri 17:00`, `by in 3h`) nudges sooner and sooner as the time gets close, then every ten minutes for an hour once it has passed. In its last day it counts down in the box above the prompt. Claude's `nudge` tool takes the same `by` times.
+
 ## [0.9.0]
 
 ### Added
