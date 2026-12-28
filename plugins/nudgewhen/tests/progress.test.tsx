@@ -147,6 +147,11 @@ test('an estimate counts down and fills the bar until a new one or the end', () 
   expect(says(HOUR, job({ etaMs: HOUR, ratio: 1 }))).toEqual(['100%', '<1m left', 'live'])
   // A script past its estimate writes a time left below zero.
   expect(says(0, job({ ratio: null, etaMs: -5 * MINUTE }))).toEqual(['~99%', '5m over', 'live'])
+  // A measured ratio stands past the estimate.
+  expect(says(0, job({ ratio: 0.3, etaMs: -MINUTE }))).toEqual(['30%', '1m over', 'live'])
+  // Past its estimate with no start, a job shows at once; written just now, however far over, it stays.
+  expect(isShown(job({ startedAt: null, etaMs: -5 * MINUTE }), -5 * MINUTE, NOW)).toBe(true)
+  expect(isShown(job({ etaMs: -25 * HOUR }), -25 * HOUR, NOW)).toBe(true)
   expect(doneBy(job({ ratio: null, etaMs: 0, startedAt: NOW }), NOW)).toEqual({ ratio: 0.99, isGuess: true })
   expect(doneBy(job({ ratio: null, etaMs: HOUR, startedAt: null }), NOW, NOW - HOUR).ratio).toBe(0.5)
   expect(doneBy(job({ ratio: null, etaMs: HOUR, state: 'waiting' }), NOW).ratio).toBe(null)
@@ -205,7 +210,7 @@ const other = (title: string, note = '') => JSON.stringify({ title, note })
 
 /** Stands in for the engine: the progress folder holds `files`, and `redraws` counts the redraws asked for. */
 function engine(on: On, files: Record<string, string>, stored: Record<string, unknown> = {}) {
-  const folder = { files, alive: [] as number[], redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined }
+  const folder = { files, alive: [] as number[], redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined, session: 'session-a' }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, stored)
   mock.env(on, { HOME: '/h' })
@@ -221,7 +226,7 @@ function engine(on: On, files: Record<string, string>, stored: Record<string, un
     await folder.hold
     return { value: folder.files[e.path.slice(e.path.lastIndexOf('/') + 1)] ?? '' }
   })
-  on('session.id', () => ({ value: 'session-a' }))
+  on('session.id', () => ({ value: folder.session }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId, resume: e.resume }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -516,10 +521,37 @@ test('a title a bar has left starts a bar of its own, as does one set before a r
   expect([saved(upload).title, saved(upload).task]).toEqual(['Verify', 'b1'])
   expect(saved(upload.replace('.json', '-2.json')).pid).toBe(4242)
 
-  await $.session.end({ reason: 'resume', sessionId: 'session-a', resume: { id: 'session-a' } })
+  await $.session.end({ reason: 'resume', sessionId: 'session-a', resume: { id: 'session-b' } })
+  folder.session = 'session-b'
   await set({ title: 'Verify', minutes_left: 60 })
-  expect(saved(fileFor('Verify', 'session-a')).task).toBeUndefined()
+  expect(saved(fileFor('Verify', 'session-b')).task).toBeUndefined()
   expect(saved(upload).task).toBe('b1')
+
+  // Back in the first conversation, each title finds its own bar again, the renamed and the numbered one too.
+  await $.session.end({ reason: 'resume', sessionId: 'session-b', resume: { id: 'session-a' } })
+  folder.session = 'session-a'
+  const files = Object.keys(folder.files).length
+  await set({ title: 'Upload', minutes_left: 30 })
+  await set({ title: 'Verify', minutes_left: 30 })
+  expect(Object.keys(folder.files).length).toBe(files)
+  expect(saved(upload.replace('.json', '-2.json')).eta_s).toBe(1800)
+  expect([saved(upload).title, saved(upload).eta_s]).toEqual(['Verify', 1800])
+})
+
+test('a reload finds a renamed bar, and no new title writes over a running one', async ($, on) => {
+  const upload = fileFor('Upload', 'session-a')
+  const running = (title: string) => JSON.stringify({ title, eta_s: 3600, pid: 4242 })
+  // Two running bars share a title, so only the newer one answers to it.
+  const { clock, folder } = engine(on, { [upload]: running('Verify'), [fileFor('Verify', 'session-a')]: running('Verify') })
+  folder.alive = [4242]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const set = (title: string) => $.tool.call({ tool: 'mcp__nudgewhen__set_progress', title, minutes_left: 30 } as never)
+  // Lets the first tick end before the test does.
+  await clock.advance(15_000)
+  await set('Verify')
+  await set('Upload')
+  const titles = Object.values(folder.files).map(text => (JSON.parse(text) as { title: string }).title)
+  expect(titles.sort()).toEqual(['Upload', 'Verify', 'Verify'])
 })
 
 test('a reload after a /clear finds the bars set before it', async ($, on) => {
