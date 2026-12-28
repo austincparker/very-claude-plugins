@@ -666,9 +666,14 @@ async function followSession($: EngineInterface) {
   state.sessionId = await $.session.id()
   const from = state.clearedFrom
   if (from === '' || from === state.sessionId) return
-  await carryTitles($, from, state.sessionId)
-  await carryBars($, from, state.sessionId)
-  state.clearedFrom = ''
+  // A failed carry must not stop the caller, which has nudges to fire; `clearedFrom` stays set, so the next call retries.
+  try {
+    await carryTitles($, from, state.sessionId)
+    await carryBars($, from, state.sessionId)
+    state.clearedFrom = ''
+  } catch (err) {
+    $.ui.log(`nudgewhen: ${logText(err)}`, { to: 'debug' })
+  }
 }
 
 async function tick($: EngineInterface) {
