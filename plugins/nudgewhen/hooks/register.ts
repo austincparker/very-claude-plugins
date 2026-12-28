@@ -36,7 +36,7 @@ import { KINDS as LINE_KINDS, LINES_MAX, kindForSource, d20, insultFor, insulted
 import type { Kind, Line, Tone } from './lines'
 import { SESSION_ID, carried, register as registerStatusLine, segmentFile, stateDir } from './statusline'
 import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleArgv, ttyPath } from './titles'
-import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
+import { MINUTE, USAGE, afterFiring, clock, dayHint, deadlineText, describe, isClose, parseWhen, readNudges, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
 import { carryBars, endProgress, forgetTitles, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
@@ -85,6 +85,7 @@ const TOOL_DESCRIPTION = [
   "Sets, lists or cancels the person's nudges: reminders that show in Claude Code and as a desktop notification when due.",
   'Use it when they ask to be reminded or nudged later.',
   "`when` takes 'in 20m', 'in 1h30m', 'at 17:30', 'at 5pm', 'every 45m', 'every day at 9:00', 'every weekday at 9:00' or 'every mon,wed,fri at 9:00', with `text` saying what to nudge about.",
+  "For a deadline pass `when` as 'by 17:30', 'by tomorrow 9:00', 'by fri 17:00' or 'by in 3h': its nudges come sooner and sooner as it nears, and it counts down in the box above the prompt. Cancel it once the work is done.",
   '`when` and `text` go together: pass both to set a nudge.',
   "Pass `cancel` with a nudge's id to cancel that one; cancelling them all is the person's own /nudge cancel all. Pass nothing to list the nudges.",
 ].join(' ')
@@ -172,14 +173,6 @@ async function flushWarnings($: EngineInterface, now: number) {
   for (const text of state.warnings.splice(0)) $.ui.toast(text, { timeoutMs: 15_000 })
 }
 
-function readNudges(v: unknown): Nudge[] {
-  if (!Array.isArray(v)) return []
-  return v.filter(
-    (n): n is Nudge =>
-      n !== null && typeof n === 'object' && typeof n.id === 'number' && typeof n.text === 'string' && typeof n.due === 'number',
-  )
-}
-
 function readFired(v: unknown): Fired[] {
   if (!Array.isArray(v)) return []
   return v.filter(
@@ -261,7 +254,7 @@ async function takeDue($: EngineInterface, now: number): Promise<Nudge[]> {
   await $.store.set('nudges', nudges.flatMap(n => (n.due <= now ? afterFiring(n, now) : [n])))
   const all = readFired(await $.store.get('fired'))
   const shown = all.filter(f => now - f.at < SHOW_FIRED_MS)
-  await $.store.set('fired', [...shown, ...due.map(n => ({ id: n.id, text: n.text, at: now }))])
+  await $.store.set('fired', [...shown, ...due.map(n => ({ id: n.id, text: deadlineText(n, now), at: now }))])
   return due
 }
 
@@ -320,10 +313,12 @@ async function fireDue($: EngineInterface) {
 }
 
 async function showDue($: EngineInterface, n: Nudge, now: number) {
-  const late = now - n.due > 2 * MINUTE ? ` (due ${span(now - n.due)} ago)` : ''
-  const line = await say($, 'reminder', { text: `${n.text}${late}` })
-  $.ui.toast(line ?? `nudge: ${n.text}${late}`, { timeoutMs: 15_000 })
-  $.ui.notify(line ?? `${n.text}${late}`, { title: 'nudgewhen' }).catch(() => undefined)
+  // A deadline's text says how long is left; the time its nudge was due says nothing.
+  const late = n.by === undefined && now - n.due > 2 * MINUTE ? ` (due ${span(now - n.due)} ago)` : ''
+  const text = `${deadlineText(n, now)}${late}`
+  const line = await say($, 'reminder', { text })
+  $.ui.toast(line ?? `nudge: ${text}`, { timeoutMs: isClose(n, now) ? 60_000 : 15_000 })
+  $.ui.notify(line ?? text, { title: 'nudgewhen' }).catch(() => undefined)
 }
 
 /** `p`, or a rejection once `CALL_TIMEOUT_MS` passes: a hung server never holds the tick. */
@@ -720,7 +715,7 @@ async function add($: EngineInterface, input: string, now: number): Promise<stri
     const nudge: Nudge = { id, ...when }
     await $.store.set('nextId', id)
     await $.store.set('nudges', [...nudges, nudge])
-    return `Nudge #${id} set for ${describe(nudge, now)}: ${nudge.text}`
+    return `${nudge.by === undefined ? `Nudge #${id} set for` : `Deadline #${id} set:`} ${describe(nudge, now)}: ${nudge.text}`
   })
 }
 
@@ -1236,7 +1231,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'nudge',
       description: 'Set, list or cancel nudges; snooze or pause them; set bedtime, work hours and quiet hours; set the tone, plain or vulgar, and your own lines for it; set the Ghostty tab title (role) and window title (working set); choose status line segments and run the status line launcher; manage hosted nudges; /nudge report shows your sitting log',
-      argumentHint: 'in 20m <text> | at 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
+      argumentHint: 'in 20m <text> | at 17:30 <text> | by 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
       immediate: true,
     })
     await $.tool.register({
@@ -1245,7 +1240,7 @@ export const register: Register = (on, options) => {
       inputSchema: {
         type: 'object',
         properties: {
-          when: { type: 'string', description: "When: 'in 20m', 'at 17:30', 'every 45m', 'every day at 9:00', 'every weekday at 9:00'." },
+          when: { type: 'string', description: "When: 'in 20m', 'at 17:30', 'by 17:30' for a deadline, 'every 45m', 'every day at 9:00', 'every weekday at 9:00'." },
           text: { type: 'string', description: 'What the nudge says.' },
           cancel: { type: 'string', description: 'The id of the nudge to cancel.' },
         },

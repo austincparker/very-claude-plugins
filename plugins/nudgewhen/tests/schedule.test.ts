@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { MINUTE, afterFiring, hourLabel, isBedtime, nextAt, parseWhen, span } from '../hooks/schedule'
+import { MINUTE, afterFiring, deadlineText, describe, hourLabel, isClose, isBedtime, nextAt, parseWhen, span } from '../hooks/schedule'
 import type { When } from '../hooks/schedule'
 
 // Local noon, so clock-time cases hold in any time zone.
@@ -64,6 +64,47 @@ test('afterFiring: a one-shot is gone, a repeat skips what it missed', async () 
   expect(afterFiring(every, NOON + 25 * MINUTE)).toEqual([{ ...every, due: NOON + 30 * MINUTE }])
   const daily = { id: 3, text: 'x', due: at(9, 0), daily: '09:00' }
   expect(afterFiring(daily, at(9, 0))).toEqual([{ ...daily, due: at(9, 0, 1) }])
+})
+
+test('by: a deadline at a clock time, on a day or after a while', async () => {
+  const cases: [string, number][] = [
+    ['by 17:30 ship it', at(17, 30)],
+    ['by 9:00 ship it', at(9, 0, 1)],
+    ['by tomorrow 9:00 ship it', at(9, 0, 1)],
+    ['by tomorrow at 5pm ship it', at(17, 0, 1)],
+    ['by fri 17:00 ship it', at(17, 0, 3)],
+    ['by Friday 17:00 ship it', at(17, 0, 3)],
+    ['by in 3h ship it', NOON + 180 * MINUTE],
+  ]
+  for (const [input, by] of cases) expect(when(input)).toEqual({ due: NOON + (by - NOON) / 2, by, setAt: NOON, text: 'ship it' })
+  expect(when('by in 2m ship it').due).toBe(NOON + 2 * MINUTE)
+  expect(parseWhen('by someday ship it', NOON)).toMatch(/couldn't read the deadline/)
+  expect(parseWhen('by 17:30', NOON)).toMatch(/What should the nudge say/)
+  expect(parseWhen('by in 400d ship it', NOON)).toMatch(/more than a year/)
+})
+
+test('a deadline nudges sooner each time, then every ten minutes for an hour', async () => {
+  let left = [{ id: 4, ...when('by in 2h ship it') }]
+  const minutes: number[] = []
+  const said: string[] = []
+  while (left[0] !== undefined && minutes.length < 50) {
+    const n = left[0]
+    minutes.push((n.due - NOON) / MINUTE)
+    said.push(deadlineText(n, n.due))
+    left = afterFiring(n, n.due) as typeof left
+  }
+  expect(minutes).toEqual([60, 90, 105, 112.5, 120, 130, 140, 150, 160, 170, 180])
+  expect(said[0]).toBe('1h left: ship it')
+  expect(said[1]).toBe('Only 30m left: ship it')
+  expect(said[4]).toBe("Time's up: ship it. Done? /nudge cancel 4")
+  expect(said[5]).toBe('10m over: ship it. Done? /nudge cancel 4')
+})
+
+test('a deadline is close in its last quarter, and a list row names it and its next nudge', async () => {
+  const n = { id: 1, ...when('by 16:00 ship it') }
+  expect([isClose(n, at(14, 59)), isClose(n, at(15, 0)), isClose({ id: 2, text: 'x', due: NOON }, NOON)]).toEqual([false, true, false])
+  expect(describe(n, NOON)).toBe('by 16:00 (in 4h), next nudge 14:00')
+  expect(describe({ ...n, due: at(16, 20) }, at(16, 15))).toBe('by 16:00 (15m over), next nudge 16:20')
 })
 
 test('nextAt with days lands on a listed day, strictly after now', async () => {

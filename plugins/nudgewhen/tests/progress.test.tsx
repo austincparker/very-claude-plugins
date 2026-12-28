@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bar, byNeed, checkProgress, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
+import { bar, byNeed, checkProgress, deadlineRow, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
 import type { Job } from '../hooks/progress'
 import { MINUTE } from '../hooks/schedule'
 
@@ -191,6 +191,19 @@ test('a job that is moving comes before one that is over', () => {
   const states = ['done', 'waiting', 'running', 'failed'] as const
   const rows = states.map(state => row(job({ id: state, state }), null, NOW))
   expect(byNeed(rows).map(r => r.id)).toEqual(['running', 'failed', 'waiting', 'done'])
+})
+
+test('a deadline in its last day is a row that turns close, then over', () => {
+  const n = { id: 3, text: 'Ship it', due: NOW, by: NOW + 4 * HOUR, setAt: NOW }
+  const seen = (now: number) => {
+    const r = deadlineRow(n, now)
+    return r && [r.title, r.ratio, r.right, r.tone]
+  }
+  expect(seen(NOW)).toEqual(['Ship it', 0, '4h left', 'live'])
+  expect(seen(NOW + 3 * HOUR)).toEqual(['Ship it', 0.75, '1h left', 'soon'])
+  expect(seen(NOW + 4 * HOUR + 5 * MINUTE)).toEqual(['Ship it', 1, '5m over', 'failed'])
+  expect(seen(NOW - 21 * HOUR)).toBe(null)
+  expect(deadlineRow({ id: 1, text: 'x', due: NOW }, NOW)).toBe(null)
 })
 
 test('roughly rounds to what an estimate can claim', () => {

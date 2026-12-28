@@ -1,7 +1,8 @@
 import type { EngineInterface, On, PluginOptions } from 'claude-code'
 
 import { clean, logText } from './cloud'
-import { MINUTE, span } from './schedule'
+import { MINUTE, clock, dayHint, isClose, readNudges, span } from './schedule'
+import type { Nudge } from './schedule'
 import { num } from './sitting'
 import { stateDir } from './statusline'
 
@@ -63,7 +64,7 @@ export type Row = {
   ratio: number | null
   right: string
   note: string
-  tone: 'live' | 'quiet' | 'done' | 'failed'
+  tone: 'live' | 'soon' | 'quiet' | 'done' | 'failed'
 }
 
 const progress = {
@@ -240,6 +241,22 @@ export function row(job: Job, left: number | null, now: number, seenAt?: number)
   return { ...base, note: unmeasured, right: left === null ? '' : left <= -MINUTE ? `${roughly(-left)} over` : `${roughly(left)} left`, tone: 'live' }
 }
 
+/** A deadline in its last day, or past it, as a row: when it is, the share of its time gone, and what is left. */
+export function deadlineRow(n: Nudge, now: number): Row | null {
+  if (n.by === undefined || n.by - now > HIDE_MS) return null
+  const left = n.by - now
+  const total = n.by - (n.setAt ?? now)
+  return {
+    id: `deadline-${n.id}`,
+    title: oneLine(n.text, TITLE_MAX),
+    percent: `by ${clock(n.by)}${dayHint(n.by, now)}`,
+    ratio: total > 0 ? Math.min(1, Math.max(0, 1 - left / total)) : 1,
+    right: left > 0 ? `${span(left)} left` : `${span(-left)} over`,
+    note: '',
+    tone: left <= 0 ? 'failed' : isClose(n, now) ? 'soon' : 'live',
+  }
+}
+
 const EIGHTHS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'] as const
 
 /** The filled and the empty part of a bar `width` cells wide, the last filled cell in eighths. */
@@ -308,7 +325,7 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
     const seen = new Map<string, number>()
     const gone = new Map<string, number>()
     const ends: [Job, number | null][] = []
-    const rows: Row[] = []
+    const rows: Row[] = readNudges(await $.store.get('nudges')).flatMap(n => deadlineRow(n, now) ?? [])
     for (const read of jobs) {
       let job = read
       if (isWatched(read) && dead.has(read.pid ?? 0)) {
@@ -645,9 +662,9 @@ export async function endProgress($: EngineInterface): Promise<void> {
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
 export const byNeed = (rows: Row[]) => rows.toSorted((a, b) => RANK[a.tone] - RANK[b.tone])
-const RANK = { live: 0, failed: 0, quiet: 1, done: 2 } as const
+const RANK = { soon: 0, live: 0, failed: 0, quiet: 1, done: 2 } as const
 
-const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
+const COLOR = { soon: 'warning', live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
 
 export function registerProgress(on: On, options: PluginOptions): void {
   Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map(), names: new Map(), isRestored: false, writes: Promise.resolve() })
