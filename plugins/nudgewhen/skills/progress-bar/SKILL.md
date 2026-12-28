@@ -9,7 +9,7 @@ nudgewhen draws a bar above the prompt, in every open session, for each long job
 
 ## 1. Start the job, then set the bar
 
-Call nudgewhen's `set_progress` tool right after the job starts:
+A job that writes its own progress file (the last section but one) gets no `set_progress` call: the call would add a second bar. For any other job, call nudgewhen's `set_progress` tool right after it starts:
 
 - `title`: the job's name. The same title moves the same bar.
 - `minutes_left`: your best estimate. A rough guess is fine; the bar marks it with `~`.
@@ -38,9 +38,22 @@ report() { # <state> <ratio>
 report running 0
 ```
 
+A script that cannot measure how much is done, only estimate how long it takes (a wait, say), leaves `ratio` out and writes `eta_s`; the bar works the percent out from the time:
+
+```sh
+d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/nudgewhen/progress"; mkdir -p "$d"
+started=$(date +%s)
+estimate=1200 # seconds the whole job should take
+report() { # <state>
+  printf '{"title":"Deploy","state":"%s","eta_s":%s,"started":%s,"pid":%s}' "$1" "$((estimate - ($(date +%s) - started)))" "$started" "$$" > "$d/.deploy.tmp" && mv "$d/.deploy.tmp" "$d/deploy.json"
+}
+report running
+```
+
 - One file for each job, `<name>.json`, under 4 KB. Write a dotfile and rename it, so no session reads half a file.
 - Call `report` at least once every few minutes. After five minutes without a write, a file with no `eta_s` says `no news`.
-- The countdown runs from the last write, so work `eta_s` out again at each one, as the estimate less the time since `started`. The same number written twice restarts the countdown.
+- Write `ratio` only when the job measures it.
+- The countdown runs from the last write, so work `eta_s` out again at each one, as the estimate less the time since `started`. The same number written twice restarts the countdown. Past the estimate it goes below zero, and the bar says how far `over` the job is, so never clamp it to 0.
 - Write `done` or `failed` on every way out of the script.
 
 | Field | Meaning |
@@ -48,7 +61,7 @@ report running 0
 | `title` | the job's name, up to 60 characters; required |
 | `state` | `running` (the default), `waiting`, `paused`, `done`, `failed` or `stopped` |
 | `ratio` | how much is done, from 0 to 1 |
-| `eta_s` | seconds left at the time of this write; without it the time left comes from the job's speed |
+| `eta_s` | seconds left at the time of this write, below zero once past the estimate; without it the time left comes from the job's speed |
 | `started` | when it started, in seconds since 1970 |
 | `pid` | the job's process id |
 | `note` | a few words, shown in place of the bar while there is neither a `ratio` nor an `eta_s` |
