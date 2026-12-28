@@ -39,7 +39,7 @@ import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleA
 import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
-import { endProgress, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
+import { carryBars, endProgress, forgetTitles, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -658,18 +658,26 @@ async function redraw($: EngineInterface) {
   }
 }
 
+/**
+ * A /clear or a /resume gives the running process a new session, with no session.start: takes up its id, and
+ * after a /clear the titles and bars of the one it ended.
+ */
+async function followSession($: EngineInterface) {
+  state.sessionId = await $.session.id()
+  const from = state.clearedFrom
+  if (from === '' || from === state.sessionId) return
+  await carryTitles($, from, state.sessionId)
+  await carryBars($, from, state.sessionId)
+  state.clearedFrom = ''
+}
+
 async function tick($: EngineInterface) {
   if (state.isBusy) return
   state.isBusy = true
   const stop = state.stop
   try {
     void refreshProgress($)
-    // A /clear or a /resume gives the running process a new session, with no session.start.
-    state.sessionId = await $.session.id()
-    if (state.clearedFrom !== '' && state.clearedFrom !== state.sessionId) {
-      await carryTitles($, state.clearedFrom, state.sessionId)
-      state.clearedFrom = ''
-    }
+    await followSession($)
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
@@ -1060,6 +1068,8 @@ async function titleCommand($: EngineInterface, arg: string): Promise<string> {
     const v = 'on' in p ? 'on' : 'off'
     return (await setting($, 'titles', v)) ?? `Titles are now ${v}.`
   }
+  // Right after a /clear no tick has run yet, and the titles below are this session's.
+  await followSession($)
   if ('show' in p) {
     const t = await wantedTitles($)
     return `Tab title: ${t.role || '(none)'}. Window title: ${t.set || '(none)'}. Titles are ${state.cfg.titles ? 'on' : 'off'}.`
@@ -1255,6 +1265,7 @@ export const register: Register = (on, options) => {
       // The process goes on with no session.start, so the timer and the bars go on too.
       // A resumed session has titles of its own; a cleared one takes these along.
       state.clearedFrom = e.reason === 'clear' ? state.clearedFrom || e.sessionId : ''
+      if (e.reason === 'resume') forgetTitles()
       endGoal()
       await endIdle($).catch(() => undefined)
       return next(e)

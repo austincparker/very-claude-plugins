@@ -82,6 +82,23 @@ const progress = {
   own: new Map<string, string>(),
   /** The file of each title set here, so the title keeps its bar when the session id changes. */
   names: new Map<string, string>(),
+  /** The last write asked for; see `queued`. */
+  writes: Promise.resolve() as Promise<unknown>,
+}
+
+/** Runs `write` once every write before it has ended, so none lands on a file another read before it changed. */
+function queued<T>(write: () => Promise<T>): Promise<T> {
+  const done = progress.writes.then(write)
+  progress.writes = done.catch(() => undefined)
+  return done
+}
+
+/** The store's record of the session ids each session id followed through `/clear`. */
+const LINEAGE = 'barSessions'
+const LINEAGE_MAX = 20
+
+function readLineage(v: unknown): Record<string, string[]> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, string[]>) : {}
 }
 
 const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? clean(v, max) : '')
@@ -116,7 +133,8 @@ export function readJob(id: string, text: string, writtenAt: number): Job | null
     ratio: ratio === null ? null : Math.min(1, Math.max(0, ratio)),
     ...(v.guessed === true ? { isGuessed: true } : {}),
     note: oneLine(v.note, NOTE_MAX),
-    etaMs: eta === null || eta < 0 ? null : eta * 1000,
+    // Below zero, the job is past its estimate by that much.
+    etaMs: eta === null ? null : eta * 1000,
     startedAt: started === null || started <= 0 ? null : started * 1000,
     writtenAt,
     pid: pid !== null && Number.isInteger(pid) && pid > 1 ? pid : null,
@@ -176,7 +194,7 @@ export function doneBy(job: Job, now: number, seenAt = job.writtenAt): { ratio: 
   const isGuessed = job.isGuessed === true
   if (job.state !== 'running' || job.etaMs === null) return { ratio: job.ratio, isGuess: isGuessed }
   const before = Math.max(0, job.writtenAt - (job.startedAt ?? seenAt))
-  const from = job.ratio ?? (before + job.etaMs > 0 ? before / (before + job.etaMs) : 0)
+  const from = job.ratio ?? (before + job.etaMs > 0 ? Math.min(0.99, before / (before + job.etaMs)) : 0)
   const part = job.etaMs > 0 ? Math.min(1, Math.max(0, now - job.writtenAt) / job.etaMs) : 1
   const ratio = Math.max(from, Math.min(0.99, from + (1 - from) * part))
   return { ratio, isGuess: isGuessed || job.ratio === null || ratio - from >= 0.01 }
@@ -313,12 +331,14 @@ export async function refreshProgress($: EngineInterface): Promise<void> {
     const dir = ends.length === 0 ? null : await folder($)
     if (dir !== null) {
       await Promise.allSettled(
-        ends.map(async ([job, at]) => {
-          const path = `${dir}/${job.id}`
-          // Another session or a `set_progress` call may have written since the jobs were read.
-          const held = readJob(job.id, await $.fs.read(path), job.writtenAt)
-          if (JSON.stringify(held) === JSON.stringify(job)) await writeEnd($, path, job, 'stopped', at)
-        }),
+        ends.map(([job, at]) =>
+          queued(async () => {
+            const path = `${dir}/${job.id}`
+            // Another session or a `set_progress` call may have written since the jobs were read.
+            const held = readJob(job.id, await $.fs.read(path), job.writtenAt)
+            if (JSON.stringify(held) === JSON.stringify(job)) await writeEnd($, path, job, 'stopped', at)
+          }),
+        ),
       )
     }
     const drawn = JSON.stringify(progress.rows)
@@ -387,7 +407,16 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   if (dir === null) return 'There is no home folder to keep the bar in. No bar was set.'
   const session = await $.session.id()
   const key = asked.title.toLowerCase()
-  const name = progress.own.get(asked.task) ?? progress.names.get(key) ?? fileFor(asked.title, session)
+  let name = progress.own.get(asked.task) ?? progress.names.get(key)
+  if (name === undefined) {
+    const file = fileFor(asked.title, session)
+    // A bar that went on to another title may still be in this title's file.
+    const taken = new Set(progress.names.values())
+    name = file
+    for (let n = 2; taken.has(name); n++) name = file.replace(/\.json$/, `-${n}.json`)
+  }
+  // A bar answers to its newest title only, so an earlier one starts a bar of its own.
+  for (const [title, file] of progress.names) if (file === name) progress.names.delete(title)
   progress.names.set(key, name)
   const now = await $.clock.now()
   const writtenAt = (await $.fs.list(dir).catch(() => [])).find(f => f.name === name)?.mtimeMs ?? now
@@ -408,7 +437,15 @@ async function setProgress($: EngineInterface, input: Record<string, unknown>): 
   if (asked.task !== '') progress.own.set(asked.task, name)
   const owner = [...progress.own].find(([, file]) => file === name)?.[0]
   // The write restarts the clock, so a reported ratio is kept where the clock has moved it to.
-  const held = job?.ratio == null || 'ratio' in asked.body ? null : doneBy(job, now)
+  // Once the old estimate has run out the clock is at its cap, which says nothing against the new one:
+  // a reported ratio stays, and a guessed one is worked out again from the time spent.
+  const isUsedUp = job?.etaMs != null && now - job.writtenAt >= job.etaMs
+  const held =
+    job?.ratio == null || 'ratio' in asked.body || (isUsedUp && job.isGuessed)
+      ? null
+      : isUsedUp
+        ? { ratio: job.ratio, isGuess: false }
+        : doneBy(job, now)
   const body = {
     started: job?.startedAt == null ? at : job.startedAt / 1000,
     ...(pid == null ? {} : { pid }),
@@ -442,15 +479,21 @@ async function sweep($: EngineInterface, dir: string, now: number): Promise<void
   }
 }
 
-/** Takes back into `progress.own` the task bars on disk that `isMine` picks: a reload of the plugin empties the map. */
-async function restore($: EngineInterface, isMine: (v: Record<string, unknown>) => boolean): Promise<void> {
+/**
+ * Takes back into `progress.own` the task bars on disk that `isMine` picks, and into `progress.names` the titles
+ * of the bars set under the session ids in `sessions`: a reload of the plugin empties both maps.
+ */
+async function restore($: EngineInterface, isMine: (v: Record<string, unknown>) => boolean, sessions: readonly string[] = []): Promise<void> {
   const dir = await folder($)
   if (dir === null || !(await $.fs.exists(dir))) return
   for (const f of await $.fs.list(dir)) {
     if (f.kind !== 'file' || !f.name.startsWith(OURS) || f.size > BYTES_MAX) continue
     try {
       const v = JSON.parse(await $.fs.read(`${dir}/${f.name}`)) as Record<string, unknown>
-      if (typeof v.task === 'string' && isMine(v)) progress.own.set(v.task, f.name)
+      const isOwned = typeof v.task === 'string' && isMine(v)
+      if (isOwned) progress.own.set(v.task as string, f.name)
+      const title = oneLine(v.title, TITLE_MAX)
+      if (sessions.length > 0 && title !== '' && (isOwned || sessions.some(s => fileFor(title, s) === f.name))) progress.names.set(title.toLowerCase(), f.name)
     } catch {
       // A file that is gone or not whole JSON names no task.
     }
@@ -492,10 +535,13 @@ export function endedTask(text: string): { task: string; state: State } | null {
 
 async function endTask($: EngineInterface, state: State, task: string): Promise<void> {
   try {
-    if (!progress.own.has(task)) await restore($, v => v.task === task)
-    if (!progress.own.has(task)) return
-    await endJob($, state, task)
-    void refreshProgress($)
+    const isEnded = await queued(async () => {
+      if (!progress.own.has(task)) await restore($, v => v.task === task)
+      if (!progress.own.has(task)) return false
+      await endJob($, state, task)
+      return true
+    })
+    if (isEnded) void refreshProgress($)
   } catch (err) {
     $.ui.log(`nudgewhen progress: ${logText(err)}`, { to: 'debug' })
   }
@@ -529,14 +575,31 @@ export async function startProgress($: EngineInterface): Promise<void> {
     },
   })
   const session = await $.session.id()
-  await restore($, v => v.session === session).catch(err => $.ui.log(`nudgewhen progress: ${logText(err)}`, { to: 'debug' }))
+  const sessions = [...(readLineage(await $.store.get(LINEAGE).catch(() => undefined))[session] ?? []), session]
+  await restore($, v => sessions.includes(v.session as string), sessions).catch(err => $.ui.log(`nudgewhen progress: ${logText(err)}`, { to: 'debug' }))
+}
+
+/** Records that a `/clear` took session `from` to `to`, so a reload finds its bars; register.ts calls it. */
+export async function carryBars($: EngineInterface, from: string, to: string): Promise<void> {
+  if (!progress.isOn) return
+  const map = readLineage(await $.store.get(LINEAGE))
+  map[to] = [...(map[from] ?? []), from].slice(-LINEAGE_MAX)
+  const ids = Object.keys(map)
+  for (const id of ids.slice(0, Math.max(0, ids.length - LINEAGE_MAX))) delete map[id]
+  await $.store.set(LINEAGE, map)
+}
+
+/** A resumed conversation has bars of its own under the same titles; register.ts calls it from its session.end hook. */
+export function forgetTitles(): void {
+  progress.names.clear()
 }
 
 /** Drops the bars and ends those of this session's background tasks, which end with it; register.ts calls it from its session.end hook. */
 export async function endProgress($: EngineInterface): Promise<void> {
   if (!progress.isOn) return
   Object.assign(progress, { isEnded: true, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map() })
-  await Promise.allSettled([...progress.own.keys()].map(task => endJob($, 'stopped', task)))
+  // Queued, so a `set_progress` under way has named its task first.
+  await queued(() => Promise.allSettled([...progress.own.keys()].map(task => endJob($, 'stopped', task))))
 }
 
 /** Moving and failed jobs before waiting ones, finished ones last; within each, the order given. */
@@ -546,11 +609,11 @@ const RANK = { live: 0, failed: 0, quiet: 1, done: 2 } as const
 const COLOR = { live: 'suggestion', quiet: 'inactive', done: 'success', failed: 'error' } as const
 
 export function registerProgress(on: On, options: PluginOptions): void {
-  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map(), names: new Map() })
+  Object.assign(progress, { isOn: options.progress_bars !== false, isEnded: false, rows: [], drawn: '', jobs: new Map(), paces: new Map(), seen: new Map(), gone: new Map(), own: new Map(), names: new Map(), writes: Promise.resolve() })
   if (!progress.isOn) return
 
   on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => ({
-    result: await setProgress($, e as unknown as Record<string, unknown>),
+    result: await queued(() => setProgress($, e as unknown as Record<string, unknown>)),
   })).catch((_$, _e, next) => ({ deny: `nudgewhen failed: ${logText(next.error)}` }))
 
   // A task Claude stops sends no notification.

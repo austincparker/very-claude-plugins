@@ -30,7 +30,7 @@ test('readJob takes a job and refuses anything else', () => {
   expect(read({ title: 'x', eta_s: 60 })?.etaMs).toBe(60_000)
   expect(read({ title: 'x', ratio: 7 })?.ratio).toBe(1)
   expect(read({ title: 'x', ratio: 'half' })?.ratio).toBe(null)
-  expect(read({ title: 'x', eta_s: -1 })?.etaMs).toBe(null)
+  expect(read({ title: 'x', eta_s: -1 })?.etaMs).toBe(-1000)
   expect(read({ title: 'x', pid: 4242 })?.pid).toBe(4242)
   for (const pid of [1, 0, -5, 2.5, '7']) expect(read({ title: 'x', pid })?.pid).toBe(null)
   for (const bad of ['[]', 'null', '3', {}, { title: ' ' }, { title: 'x', state: 'odd' }]) expect(read(bad)).toBe(null)
@@ -145,6 +145,8 @@ test('an estimate counts down and fills the bar until a new one or the end', () 
   expect(says(0, job({ etaMs: HOUR }))).toEqual(['50%', '1h left', 'live'])
   expect(says(30 * MINUTE, job({ etaMs: HOUR }))).toEqual(['~75%', '30m left', 'live'])
   expect(says(HOUR, job({ etaMs: HOUR, ratio: 1 }))).toEqual(['100%', '<1m left', 'live'])
+  // A script past its estimate writes a time left below zero.
+  expect(says(0, job({ ratio: null, etaMs: -5 * MINUTE }))).toEqual(['~99%', '5m over', 'live'])
   expect(doneBy(job({ ratio: null, etaMs: 0, startedAt: NOW }), NOW)).toEqual({ ratio: 0.99, isGuess: true })
   expect(doneBy(job({ ratio: null, etaMs: HOUR, startedAt: null }), NOW, NOW - HOUR).ratio).toBe(0.5)
   expect(doneBy(job({ ratio: null, etaMs: HOUR, state: 'waiting' }), NOW).ratio).toBe(null)
@@ -202,10 +204,10 @@ const PHOTOS = JSON.stringify({ title: 'Photo backup', ratio: 0.5, started: (NOW
 const other = (title: string, note = '') => JSON.stringify({ title, note })
 
 /** Stands in for the engine: the progress folder holds `files`, and `redraws` counts the redraws asked for. */
-function engine(on: On, files: Record<string, string>) {
+function engine(on: On, files: Record<string, string>, stored: Record<string, unknown> = {}) {
   const folder = { files, alive: [] as number[], redraws: 0, lists: 0, writtenAt: NOW, isListable: true, hold: undefined as Promise<void> | undefined }
   const clock = mock.clock(on, { now: NOW })
-  mock.store(on, {})
+  mock.store(on, stored)
   mock.env(on, { HOME: '/h' })
   on('fs.exists', (_, e) => ({ value: e.path === '/h/.claude/nudgewhen/progress' }))
   on('fs.list', () => {
@@ -484,6 +486,52 @@ test('a new estimate without a percent keeps the bar where the clock moved it', 
   await set({ title: 'Upload', minutes_left: 60, percent: 20 })
   expect(saved().ratio).toBe(0.2)
   expect(saved().guessed).toBeUndefined()
+
+  // Past its time, a reported percent stays and a guessed one is left to the time spent.
+  const later = async (minutes: number) => {
+    // As if the file was written this long before the clock's time.
+    folder.writtenAt = NOW + (30 - minutes) * MINUTE
+    await set({ title: 'Upload', minutes_left: 60 })
+  }
+  await later(70)
+  expect(saved().ratio).toBe(0.2)
+  await later(30)
+  expect(saved().guessed).toBe(true)
+  await later(70)
+  expect(saved().ratio).toBeUndefined()
+})
+
+test('a title a bar has left starts a bar of its own, as does one set before a resume', async ($, on) => {
+  const { clock, folder } = engine(on, {})
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const set = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__nudgewhen__set_progress', ...input } as never)
+  const saved = (name: string) => JSON.parse(folder.files[name] ?? '{}') as Record<string, unknown>
+  const upload = fileFor('Upload', 'session-a')
+  // Lets the first tick end before the test does.
+  await clock.advance(15_000)
+
+  await Promise.all([set({ title: 'Upload', minutes_left: 60, task_id: 'b1' }), set({ title: 'Verify', minutes_left: 60, task_id: 'b1' })])
+  expect(Object.keys(folder.files)).toEqual([upload])
+  await set({ title: 'Upload', minutes_left: 60, pid: 4242 })
+  expect([saved(upload).title, saved(upload).task]).toEqual(['Verify', 'b1'])
+  expect(saved(upload.replace('.json', '-2.json')).pid).toBe(4242)
+
+  await $.session.end({ reason: 'resume', sessionId: 'session-a', resume: { id: 'session-a' } })
+  await set({ title: 'Verify', minutes_left: 60 })
+  expect(saved(fileFor('Verify', 'session-a')).task).toBeUndefined()
+  expect(saved(upload).task).toBe('b1')
+})
+
+test('a reload after a /clear finds the bars set before it', async ($, on) => {
+  const task = JSON.stringify({ title: 'Index', eta_s: 3600, started: NOW / 1000, task: 'b1', session: 'session-z' })
+  const bare = fileFor('Mirror', 'session-z')
+  const { clock, folder } = engine(on, { 'claude-task.json': task, [bare]: JSON.stringify({ title: 'Mirror', eta_s: 3600 }) }, { barSessions: { 'session-a': ['session-z'] } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  await $.tool.call({ tool: 'mcp__nudgewhen__set_progress', title: 'Mirror', minutes_left: 30 } as never)
+  expect(Object.keys(folder.files).sort()).toEqual([bare, 'claude-task.json'].sort())
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-a', resume: { id: 'session-a' } })
+  expect((JSON.parse(folder.files['claude-task.json'] ?? '{}') as { state?: string }).state).toBe('stopped')
 })
 
 test('a process Claude named that ends is written down, with its end only when it was seen running', async ($, on) => {

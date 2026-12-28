@@ -99,6 +99,20 @@ test('titles go with a /clear to the new session', async ($, on) => {
   expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
 })
 
+test('a title command right after a /clear leaves the ended session its titles', async ($, on) => {
+  let id = 'session-a'
+  world(on, localAt(12), {}, 1000, () => id)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await nudge($, 'title role builder')
+  await $.session.end({ reason: 'clear', sessionId: id, resume: { id } })
+  id = 'session-b'
+  await nudge($, 'title clear')
+  await $.session.end({ reason: 'resume', sessionId: id, resume: { id } })
+  id = 'session-a'
+  expect((await nudge($, 'title')).text).toMatch(/^Tab title: builder\./)
+})
+
 test('/nudge cancels by id and refuses an unknown one', async ($, on) => {
   world(on, localAt(12))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: false })
