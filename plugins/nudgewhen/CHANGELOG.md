@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.1]
+
+### Fixed
+
+- The idle nudge leaves no file in the temp folder: its end-of-turn report is deleted once the check has read it and when a new turn starts, where it used to be emptied and stay there. A backup that compares the temp folder with its copy saw that empty file as unsaved work.
+
 ## [0.10.0]
 
 ### Added
