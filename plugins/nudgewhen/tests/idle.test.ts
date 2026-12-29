@@ -27,6 +27,7 @@ function world(on: On, w: World = {}) {
   on('process.run', (_, e) => {
     const [cmd] = e.argv
     if (cmd === 'mktemp' || cmd === 'rm') seen.procs.push(e.argv.join(' '))
+    if (cmd === 'rm') files.delete(e.argv[e.argv.length - 1] ?? '')
     const ok = cmd === 'mktemp' ? !w.mktempFails : cmd === 'rm'
     const stdout = cmd === 'mktemp' && ok ? '/tmp/t/nudgewhen-idle.AbC123\n' : ''
     return { value: { exitCode: ok ? 0 : 1, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -84,7 +85,7 @@ function world(on: On, w: World = {}) {
     }
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
   }
-  return { clock, seen, stop }
+  return { clock, seen, stop, files }
 }
 
 
@@ -222,6 +223,21 @@ test('a session with no private directory stays quiet', ON, async ($, on) => {
   await clock.advance(IDLE_AFTER_MS + MINUTE)
   expect(seen.envSets).toEqual([])
   expect(seen.runs).toEqual([])
+})
+
+test('a report is on disk only from the end of a turn until the check has read it', ON, async ($, on) => {
+  const { clock, seen, stop, files } = world(on)
+  await start($)
+  await $.turn.start({ text: '', turnId: 'first' })
+  expect([...files.keys()]).toEqual([])
+  await stop($, { tasks: [{ id: 'od-1', type: 'shell' }] })
+  expect([...files.keys()]).toEqual(['/tmp/t/nudgewhen-idle.AbC123/nudgewhen-idle-session-a.json'])
+  await clock.advance(IDLE_AFTER_MS)
+  expect(seen.runs.length).toBe(1)
+  expect([...files.keys()]).toEqual([])
+  await stop($, { tasks: [{ id: 'od-2', type: 'shell' }] })
+  await $.turn.start({ text: '', turnId: 'next' })
+  expect([...files.keys()]).toEqual([])
 })
 
 test('the session ending deletes the report and its directory', ON, async ($, on) => {
