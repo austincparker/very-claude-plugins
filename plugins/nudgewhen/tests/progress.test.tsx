@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import type { Plugin, PluginTier } from 'claude-code/testing'
 
 import { bar, byNeed, checkProgress, deadlineRow, doneBy, endedTask, fileFor, isShown, nextPace, readJob, roughly, row, timeLeft } from '../hooks/progress'
 import type { Job } from '../hooks/progress'
@@ -315,7 +316,7 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   expect(await tight.find({ type: 'Text', text: /Job 2|more/ })).toBeUndefined()
   await tight.unmount()
 
-  for (const small of [{ floatRows: 3 }, { floatColumns: 39 }]) {
+  for (const small of [{ floatRows: 0 }, { floatColumns: 39 }]) {
     const none = await $.ui.mount(site(small))
     expect((await none.find({ type: 'Text' }))?.text).toBe('engine')
     await none.unmount()
@@ -339,6 +340,43 @@ test('the box draws the files in the folder, and nothing without room or jobs', 
   await empty.unmount()
 })
 
+/** Another plugin, whose box holds the top five rows and which tells every other cell of the rows under it. */
+const corner = (tier: PluginTier): Plugin => ({
+  name: 'corner',
+  tier,
+  register(on) {
+    on('ui.render', { component: 'BesidePrompt', plugin: '*' }, ($, e, next) => {
+      const bottom = e.props.floatRows - 5
+      if (e.plugin !== 'corner') return next({ ...e, props: { ...e.props, floatRows: bottom } })
+      const { Box } = $.ui.resolve(e)
+      return (
+        <Box width={0}>
+          <Box position="absolute" anchor="above" right={0} bottom={bottom} width={40} height={5} />
+        </Box>
+      )
+    })
+  },
+})
+
+for (const [where, plugins, held] of [
+  ['the corner', [], 0],
+  ['the rows under a box from the prepend tier', [corner('prepend')], 5],
+  ['the rows under a box from the append tier', [corner('append')], 5],
+] as const) {
+  test(`the box takes the top of ${where}`, { plugins }, async ($, on) => {
+    const { clock } = engine(on, { '1.json': other('Job 1'), '2.json': other('Job 2') })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await clock.advance(15_000)
+    // Two jobs take six rows, one and the count of the other five, one alone four; with fewer, each has a line.
+    for (const [left, height] of [[25, 6], [6, 6], [5, 5], [4, 4], [3, 2], [2, 2], [1, 1], [0, undefined]] as const) {
+      const ui = await $.ui.mount(site({ floatRows: left + held }))
+      const box = (await ui.findAll({ type: 'Box', text: /Job/ })).find(b => b.props.position === 'absolute')?.props
+      expect(box && [box.bottom, box.height]).toEqual(height && [left - height, height])
+      await ui.unmount()
+    }
+  })
+}
+
 test('with little room, a close deadline and a running job come before far-off deadlines', async ($, on) => {
   const by = (id: number, text: string, left: number) => ({ id, text, due: NOW + left, by: NOW + left, setAt: NOW - HOUR })
   const nudges = [by(1, 'Far one', 20 * HOUR), by(2, 'Far two', 21 * HOUR), by(3, 'Near', 5 * MINUTE)]
@@ -350,6 +388,12 @@ test('with little room, a close deadline and a running job come before far-off d
   expect(await ui.find({ type: 'Text', text: /Photo backup/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Far/ })).toBeUndefined()
   await ui.unmount()
+  // Three rows hold a line each, whose spaces are hard: with no border, the transcript shows through plain ones.
+  const lines = await $.ui.mount(site({ floatRows: 3 }))
+  expect((await lines.findAll({ type: 'Text', text: /[A-Z\d]/ })).map(t => t.text)).toEqual(
+    ['Near', '5m left', 'Photo backup', '50%', '1h left', 'Far one', '20h left', '+1'].map(t => t.replaceAll(' ', '\u00a0')),
+  )
+  await lines.unmount()
   const reply = await $.command.run({ command: 'nudge', args: 'cancel 3', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   expect(reply.text).toBe('Cancelled #3: Near')
   await clock.advance(100)

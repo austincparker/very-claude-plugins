@@ -687,15 +687,54 @@ export function registerProgress(on: On, options: PluginOptions): void {
     return result
   })
 
-  on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
-    const { floatRows, floatColumns } = e.props
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const beneath = await next(e)
+    // A plugin with a box in the same corner tells this cell of the rows under it. One further down the
+    // chain than this hook says so past it, so the room is read where the chain ended.
+    const { floatRows, floatColumns } = next.trace.at(-1)?.received.props ?? e.props
     const { rows } = progress
     // Two rows a job and two of border; when some are left out, one more for their count,
     // which gives way when only without it is there room for a job.
     const fits = (taken: number) => Math.min(JOBS_MAX, Math.floor((floatRows - taken) / 2))
     const room = rows.length <= fits(2) ? rows.length : fits(3) || fits(2)
-    if (room < 1 || floatColumns < WIDTH) return next(e)
+    if (rows.length === 0 || floatRows < 1 || floatColumns < WIDTH) return beneath
     const { Box, Text } = $.ui.resolve(e)
+    const right = (r: Row) => (r.tone === 'failed' ? <Text color="error">{r.right}</Text> : <Text dimColor>{r.right}</Text>)
+    if (room < 1) {
+      // Too few rows for a border: a line for each job, the last one with the count of the others. With no
+      // border the transcript shows through a plain space, so each line stands on hard ones and holds no other.
+      const hard = (s: string) => s.replaceAll(' ', '\u00a0')
+      const lines = rows.slice(0, floatRows)
+      const others = rows.length - lines.length
+      return (
+        <Box width={0}>
+          <Box
+            position="absolute"
+            anchor="above"
+            right={0}
+            bottom={floatRows - lines.length}
+            width={WIDTH}
+            height={lines.length}
+            flexDirection="column"
+          >
+            {lines.map(r => (
+              <Box key={r.id} justifyContent="space-between" gap={1} paddingX={2}>
+                <Box position="absolute" left={0}>
+                  <Text>{hard(' '.repeat(WIDTH))}</Text>
+                </Box>
+                <Text wrap="truncate">{hard(r.title)}</Text>
+                <Box flexShrink={0} gap={1}>
+                  {/* The clock time of a deadline would leave its title no room beside the time left. */}
+                  {r.percent.endsWith('%') ? <Text bold>{r.percent}</Text> : null}
+                  {r.right === '' ? null : right({ ...r, right: hard(r.right) })}
+                  {others > 0 && r === lines.at(-1) ? <Text dimColor>{`+${others}`}</Text> : null}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )
+    }
     const shown = rows.slice(0, room)
     const more = fits(3) > 0 ? rows.length - shown.length : 0
     const height = shown.length * 2 + 2 + (more > 0 ? 1 : 0)
@@ -734,7 +773,7 @@ export function registerProgress(on: On, options: PluginOptions): void {
                       <Text dimColor>{empty}</Text>
                     </Box>
                   )}
-                  <Box flexShrink={0}>{r.tone === 'failed' ? <Text color="error">{r.right}</Text> : <Text dimColor>{r.right}</Text>}</Box>
+                  <Box flexShrink={0}>{right(r)}</Box>
                 </Box>
               </Box>
             )

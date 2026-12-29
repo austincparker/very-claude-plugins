@@ -85,8 +85,8 @@ printf '{"title":"Photo backup","ratio":0.42,"started":%s}' "$started" > "$d/.ph
 - **No news:** when a running job with no `eta_s` has not written its file for five minutes, the bar says `no news 12m` and drops the time left. A job leaves the box a day after its last write, or a day after its estimate ran out.
 - **Finished:** `done` and `stopped` stay for ten minutes and `failed` for an hour. nudgewhen removes the files `set_progress` made a day later; a job's own file is the job's to remove.
 - **How good the guess was:** the files `set_progress` makes keep each estimate with its time (`guesses`) and when the job ended (`ended`), and Claude is told both when it ends a job.
-- **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, while the band above the prompt is collapsed, and in screen reader mode. It covers the transcript beneath it.
-- As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. A file over 4 KB is skipped.
+- **Where it shows:** Claude Code v2.1.331 or later, in its fullscreen layout and the desktop app's Code tab, where there is room for it. It is hidden while a question, a picker or the help is open, while the band above the prompt is collapsed, and in screen reader mode. It covers the transcript beneath it. When another plugin has a box in the same place and passes on the rows left under it (`floatRows`), this box goes there.
+- As many jobs show as the room above the prompt holds, usually three, and `+N more` counts the rest. With fewer than four rows of room, each job has one line with its percent and its time left, and `+N` ends the last one. A file over 4 KB is skipped.
 
 ## Settings
 
