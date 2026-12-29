@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2]
+
+### Fixed
+
+- The progress box goes under another plugin's box in the same place, such as a usage box, where the two drew over each other. The other plugin passes on the rows left under its box (`floatRows`).
+- With fewer than four rows of room, each job has one line with its percent and its time left, where nothing showed.
+
 ## [0.10.1]
 
 ### Fixed
