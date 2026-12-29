@@ -364,14 +364,28 @@ for (const [where, plugins, held] of [
   ['the rows under a box from the append tier', [corner('append')], 5],
 ] as const) {
   test(`the box takes the top of ${where}`, { plugins }, async ($, on) => {
-    const { clock } = engine(on, { '1.json': other('Job 1'), '2.json': other('Job 2') })
+    const { clock, folder } = engine(on, {})
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-    await clock.advance(15_000)
-    // Two jobs take six rows, one and the count of the other five, one alone four; with fewer, each has a line.
-    for (const [left, height] of [[25, 6], [6, 6], [5, 5], [4, 4], [3, 2], [2, 2], [1, 1], [0, undefined]] as const) {
+    // Two jobs take six rows, one and the count of the other five, one alone four.
+    // With fewer, each job has a line, and the last line ends with the count of the others.
+    for (const [left, jobs, height, count] of [
+      [25, 2, 6, undefined],
+      [6, 2, 6, undefined],
+      [5, 2, 5, '+1 more'],
+      [4, 2, 4, undefined],
+      [3, 3, 3, undefined],
+      [3, 2, 2, undefined],
+      [2, 3, 2, '+1'],
+      [1, 3, 1, '+2'],
+      [1, 1, 1, undefined],
+      [0, 1, undefined, undefined],
+    ] as const) {
+      folder.files = Object.fromEntries([1, 2, 3].slice(0, jobs).map(n => [`${n}.json`, other(`Job ${n}`)]))
+      await clock.advance(15_000)
       const ui = await $.ui.mount(site({ floatRows: left + held }))
       const box = (await ui.findAll({ type: 'Box', text: /Job/ })).find(b => b.props.position === 'absolute')?.props
       expect(box && [box.bottom, box.height]).toEqual(height && [left - height, height])
+      expect((await ui.find({ type: 'Text', text: /^\+/ }))?.text).toBe(count)
       await ui.unmount()
     }
   })
