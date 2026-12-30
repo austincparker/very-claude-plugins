@@ -39,9 +39,10 @@ import { KINDS as LINE_KINDS, LINES_MAX, kindForSource, d20, insultFor, insulted
 import type { Kind, Line, Tone } from './lines'
 import { SESSION_ID, carried, register as registerStatusLine, segmentFile, stateDir } from './statusline'
 import { TITLES_MAX, cleanTitle, isGhostty, parseTitleArgs, readTitlesOn, titleArgv, ttyPath } from './titles'
-import { MINUTE, USAGE, afterFiring, clock, dayHint, describe, parseWhen, span } from './schedule'
+import { MINUTE, USAGE, afterFiring, clock, dayHint, deadlineText, describe, isClose, parseWhen, readNudges, span } from './schedule'
 import { endGoal, registerGoal, startGoal } from './goal'
 import { endIdle, registerIdle } from './idle'
+import { carryBars, endProgress, forgetTitles, noteTask, refreshProgress, registerProgress, startProgress } from './progress'
 import type { Nudge } from './schedule'
 import {
   DEFAULT_SEGMENTS,
@@ -87,6 +88,7 @@ const TOOL_DESCRIPTION = [
   "Sets, lists or cancels the person's nudges: reminders that show in Claude Code and as a desktop notification when due.",
   'Use it when they ask to be reminded or nudged later.',
   "`when` takes 'in 20m', 'in 1h30m', 'at 17:30', 'at 5pm', 'every 45m', 'every day at 9:00', 'every weekday at 9:00' or 'every mon,wed,fri at 9:00', with `text` saying what to nudge about.",
+  "For a deadline pass `when` as 'by 17:30', 'by tomorrow 9:00', 'by fri 17:00' or 'by in 3h': its nudges come sooner and sooner as it nears, and it counts down in the box above the prompt. Cancel it when they say the work is done.",
   '`when` and `text` go together: pass both to set a nudge.',
   "Pass `cancel` with a nudge's id to cancel that one; cancelling them all is the person's own /nudge cancel all. Pass nothing to list the nudges.",
 ].join(' ')
@@ -98,6 +100,8 @@ const fresh = () => ({
   source: undefined as Source | undefined,
   probedAt: 0,
   sessionId: '',
+  /** The session a /clear ended, until the next tick learns the new id. */
+  clearedFrom: '',
   cwd: '',
   lastAgentNudge: 0,
   lastStatus: undefined as string | undefined,
@@ -174,14 +178,6 @@ async function isHeldNow($: EngineInterface, now: number): Promise<boolean> {
 async function flushWarnings($: EngineInterface, now: number) {
   if (state.warnings.length === 0 || (await isHeldNow($, now))) return
   for (const text of state.warnings.splice(0)) $.ui.toast(text, { timeoutMs: 15_000 })
-}
-
-function readNudges(v: unknown): Nudge[] {
-  if (!Array.isArray(v)) return []
-  return v.filter(
-    (n): n is Nudge =>
-      n !== null && typeof n === 'object' && typeof n.id === 'number' && typeof n.text === 'string' && typeof n.due === 'number',
-  )
 }
 
 function readFired(v: unknown): Fired[] {
@@ -265,7 +261,7 @@ async function takeDue($: EngineInterface, now: number): Promise<Nudge[]> {
   await $.store.set('nudges', nudges.flatMap(n => (n.due <= now ? afterFiring(n, now) : [n])))
   const all = readFired(await $.store.get('fired'))
   const shown = all.filter(f => now - f.at < SHOW_FIRED_MS)
-  await $.store.set('fired', [...shown, ...due.map(n => ({ id: n.id, text: n.text, at: now }))])
+  await $.store.set('fired', [...shown, ...due.map(n => ({ id: n.id, text: deadlineText(n, now), at: now }))])
   return due
 }
 
@@ -324,10 +320,12 @@ async function fireDue($: EngineInterface) {
 }
 
 async function showDue($: EngineInterface, n: Nudge, now: number) {
-  const late = now - n.due > 2 * MINUTE ? ` (due ${span(now - n.due)} ago)` : ''
-  const line = await say($, 'reminder', { text: `${n.text}${late}` })
-  $.ui.toast(line ?? `nudge: ${n.text}${late}`, { timeoutMs: 15_000 })
-  $.ui.notify(line ?? `${n.text}${late}`, { title: 'nudgewhen' }).catch(() => undefined)
+  // A deadline's text says how long is left; the time its nudge was due says nothing.
+  const late = n.by === undefined && now - n.due > 2 * MINUTE ? ` (due ${span(now - n.due)} ago)` : ''
+  const text = `${deadlineText(n, now)}${late}`
+  const line = await say($, 'reminder', { text })
+  $.ui.toast(line ?? `nudge: ${text}`, { timeoutMs: isClose(n, now) ? 60_000 : 15_000 })
+  $.ui.notify(line ?? text, { title: 'nudgewhen' }).catch(() => undefined)
 }
 
 /** `p`, or a rejection once `CALL_TIMEOUT_MS` passes: a hung server never holds the tick. */
@@ -662,11 +660,31 @@ async function redraw($: EngineInterface) {
   }
 }
 
+/**
+ * A /clear or a /resume gives the running process a new session, with no session.start: takes up its id, and
+ * after a /clear the titles and bars of the one it ended.
+ */
+async function followSession($: EngineInterface) {
+  state.sessionId = await $.session.id()
+  const from = state.clearedFrom
+  if (from === '' || from === state.sessionId) return
+  // A failed carry must not stop the caller, which has nudges to fire; `clearedFrom` stays set, so the next call retries.
+  try {
+    await carryTitles($, from, state.sessionId)
+    await carryBars($, from, state.sessionId)
+    state.clearedFrom = ''
+  } catch (err) {
+    $.ui.log(`nudgewhen: ${logText(err)}`, { to: 'debug' })
+  }
+}
+
 async function tick($: EngineInterface) {
   if (state.isBusy) return
   state.isBusy = true
   const stop = state.stop
   try {
+    void refreshProgress($)
+    await followSession($)
     if (state.ticks++ % (SAMPLE_MS / TICK_MS) === 0) await sample($)
     await fireDue($)
     await flushWarnings($, await $.clock.now())
@@ -697,19 +715,23 @@ async function list($: EngineInterface, now: number): Promise<string> {
 async function add($: EngineInterface, input: string, now: number): Promise<string> {
   const when = parseWhen(input, now)
   if (typeof when === 'string') return when
-  return locked(async () => {
+  const reply = await locked(async () => {
     const nudges = readNudges(await $.store.get('nudges'))
     if (nudges.length >= NUDGES_MAX) return `You already have ${NUDGES_MAX} nudges. Cancel some first.`
     const id = Math.max(num(await $.store.get('nextId')) ?? 0, ...nudges.map(n => n.id)) + 1
     const nudge: Nudge = { id, ...when }
     await $.store.set('nextId', id)
     await $.store.set('nudges', [...nudges, nudge])
-    return `Nudge #${id} set for ${describe(nudge, now)}: ${nudge.text}`
+    return `${nudge.by === undefined ? `Nudge #${id} set for` : `Deadline #${id} set:`} ${describe(nudge, now)}: ${nudge.text}`
   })
+  void refreshProgress($)
+  return reply
 }
 
-function cancel($: EngineInterface, which: string): Promise<string> {
-  return locked(() => cancelNow($, which))
+async function cancel($: EngineInterface, which: string): Promise<string> {
+  const reply = await locked(() => cancelNow($, which))
+  void refreshProgress($)
+  return reply
 }
 
 async function cancelNow($: EngineInterface, which: string): Promise<string> {
@@ -1016,6 +1038,19 @@ function readTitleMap(v: unknown): Record<string, TitleEntry> {
   return out
 }
 
+/** Gives the session a /clear started the titles stored for the one it ended; that one keeps them for a resume. */
+async function carryTitles($: EngineInterface, from: string, to: string) {
+  await locked(async () => {
+    const map = readTitleMap(await $.store.get('titles'))
+    const held = map[from]
+    if (held === undefined || map[to] !== undefined) return
+    map[to] = held
+    const ids = Object.keys(map)
+    for (const id of ids.slice(0, Math.max(0, ids.length - TITLES_MAX))) delete map[id]
+    await $.store.set('titles', map)
+  })
+}
+
 /** The tab and window titles this session wants: the stored pair first, then NUDGEWHEN_ROLE and NUDGEWHEN_SET. */
 async function wantedTitles($: EngineInterface): Promise<TitleEntry> {
   const stored = readTitleMap(await $.store.get('titles'))[state.sessionId]
@@ -1062,6 +1097,8 @@ async function titleCommand($: EngineInterface, arg: string): Promise<string> {
     const v = 'on' in p ? 'on' : 'off'
     return (await setting($, 'titles', v)) ?? `Titles are now ${v}.`
   }
+  // Right after a /clear no tick has run yet, and the titles below are this session's.
+  await followSession($)
   if ('show' in p) {
     const t = await wantedTitles($)
     return `Tab title: ${t.role || '(none)'}. Window title: ${t.set || '(none)'}. Titles are ${state.cfg.titles ? 'on' : 'off'}.`
@@ -1214,6 +1251,7 @@ export const register: Register = (on, options) => {
   registerStatusLine(on, options)
   registerIdle(on, options)
   registerGoal(on)
+  registerProgress(on, options)
 
   on('session.start', async ($, e, next) => {
     state.sessionId = await $.session.id()
@@ -1224,7 +1262,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'nudge',
       description: 'Set, list or cancel nudges; snooze or pause them; set bedtime, work hours and quiet hours; set the tone, plain or vulgar, and your own lines for it; set the Ghostty tab title (role) and window title (working set); choose status line segments and run the status line launcher; manage hosted nudges; /nudge report shows your sitting log',
-      argumentHint: 'in 20m <text> | at 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | stale-pr <days>|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
+      argumentHint: 'in 20m <text> | at 17:30 <text> | by 17:30 <text> | every 45m <text> | list | cancel <id> | snooze 30m | pause | resume | bedtime|wake HH:MM | hours|quiet HH:MM-HH:MM | days mon,tue | status <list> | statusline wrap|only|off | stale-pr <days>|off | tone plain|vulgar | title role|set <text>|clear|on|off | line add <kind> <text>|list|rm <n> | prefs | mute|unmute owner/repo | failures-only on|off | kinds <list> | report',
       immediate: true,
     })
     await $.tool.register({
@@ -1233,7 +1271,7 @@ export const register: Register = (on, options) => {
       inputSchema: {
         type: 'object',
         properties: {
-          when: { type: 'string', description: "When: 'in 20m', 'at 17:30', 'every 45m', 'every day at 9:00', 'every weekday at 9:00'." },
+          when: { type: 'string', description: "When: 'in 20m', 'at 17:30', 'by 17:30' for a deadline, 'every 45m', 'every day at 9:00', 'every weekday at 9:00'." },
           text: { type: 'string', description: 'What the nudge says.' },
           cancel: { type: 'string', description: 'The id of the nudge to cancel.' },
         },
@@ -1246,6 +1284,7 @@ export const register: Register = (on, options) => {
       state.stop?.()
       const timer = $.clock.every(TICK_MS, () => void track(tick($)))
       state.stop = () => timer.cancel()
+      await startProgress($)
       void track(tick($))
       if (e.surface === null || e.surface === 'terminal') void applyTitles($).catch(() => undefined)
     }
@@ -1253,6 +1292,17 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      // The process goes on with no session.start, so the timer and the bars go on too.
+      // A resumed session has titles of its own; a cleared one takes these along.
+      state.clearedFrom = e.reason === 'clear' ? state.clearedFrom || e.sessionId : ''
+      if (e.reason === 'resume') forgetTitles()
+      endGoal()
+      await endIdle($).catch(() => undefined)
+      return next(e)
+    }
+    // On `unload` the session and its background tasks go on, so their bars do too.
+    if (e.reason !== 'unload') await endProgress($).catch(() => undefined)
     state.isEnded = true
     state.stop?.()
     state.stop = undefined
@@ -1292,6 +1342,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     await noteInput($).catch(() => undefined)
+    await noteTask($, e.origin?.kind, e.text).catch(() => undefined)
     return next(e)
   })
 

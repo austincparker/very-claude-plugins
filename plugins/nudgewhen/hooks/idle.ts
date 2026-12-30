@@ -123,11 +123,14 @@ export function resetIdle() {
   idle.seq++
 }
 
-/** Empties the report, so a report on disk is always from the turn that just ended. */
+/**
+ * Deletes the report, so a report on disk is always from the turn that just ended. It must leave no file, not even an
+ * empty one: a backup that proves the temp folder counts a file made after its copy as unsaved work.
+ */
 async function clearReport($: EngineInterface) {
   if (idle.file === undefined) return
   try {
-    await $.fs.write(idle.file, '')
+    await $.process.run(['rm', '-f', '--', idle.file], { timeoutMs: 5000 })
   } catch (err) {
     $.ui.log(`nudgewhen idle: clear report: ${logText(err)}`, { to: 'debug' })
   }
@@ -177,7 +180,8 @@ async function nudge($: EngineInterface, gen: number) {
     }
     return
   }
-  if (held === null) return
+  await clearReport($)
+  if (gen !== idle.gen || held === null) return
   const heldKeys = new Set(held.map(w => w.key))
   for (const k of [...idle.nudged]) if (!heldKeys.has(k)) idle.nudged.delete(k)
   const due = fresh(held, idle.nudged)

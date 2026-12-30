@@ -1,11 +1,43 @@
 # Changelog
 
-## [0.9.0]
+## [0.11.0]
 
 ### Added
 
 - **Push a PR along after (days)** (`stale_pr_days`), beside **Nudge sessions when idle?**: a whole number of days from 0 to 365, 0 (off) by default. nudgewhen only stores it, for a checker run outside the session to read; nudgewhen itself sends no nudge for it. nudgewhen never merges or approves a pull request.
 - `/nudge stale-pr <days>`, `/nudge stale-pr off` and `/nudge stale-pr` set, clear and show it.
+
+## [0.10.2]
+
+### Fixed
+
+- The progress box goes under another plugin's box in the same place, such as a usage box, where the two drew over each other. The other plugin passes on the rows left under its box (`floatRows`).
+- With fewer than four rows of room, each job has one line with its percent and its time left, where nothing showed.
+
+## [0.10.1]
+
+### Fixed
+
+- The idle nudge leaves no file in the temp folder: its end-of-turn report is deleted once the check has read it and when a new turn starts, where it used to be emptied and stay there. A backup that compares the temp folder with its copy saw that empty file as unsaved work.
+
+## [0.10.0]
+
+### Added
+
+- Deadlines: `/nudge by 17:30 ship it` (or `by tomorrow 9:00`, `by fri 17:00`, `by in 3h`) nudges sooner and sooner as the time gets close, then every ten minutes for an hour once it has passed. In its last day it counts down in the box above the prompt. Claude's `nudge` tool takes the same `by` times.
+
+## [0.9.0]
+
+### Added
+
+- Progress bars: a box at the right, raised above the prompt, with a bar, the percent and the time left for each job of ten minutes or more. The `progress_bars` setting turns it off. The box needs Claude Code v2.1.331 or later.
+- A `set_progress` tool: Claude gives its best estimate for a long job it starts, and the bar counts down by itself until there is a new estimate or the job ends.
+- A job that can measure itself can write its own file to `~/.claude/nudgewhen/progress/` for an exact bar.
+- A `progress-bar` skill, so Claude can show a long job it starts, or one you ask it to show.
+
+### Fixed
+
+- Nudges and the status line keep running after `/clear` and `/resume`.
 
 ## [0.8.0]
 

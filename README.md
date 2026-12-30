@@ -4,7 +4,7 @@ Free, open-source plugins for Claude Code.
 
 | Plugin | What it does |
 | --- | --- |
-| [nudgewhen](plugins/nudgewhen) | Nudges you to take breaks, go to bed, and anything else you ask for with `/nudge` or by asking Claude. |
+| [nudgewhen](plugins/nudgewhen) | Nudges you to take breaks, go to bed, and anything else you ask for with `/nudge` or by asking Claude, and shows progress bars for long jobs. |
 
 ## Install
 
